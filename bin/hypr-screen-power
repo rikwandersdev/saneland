@@ -282,8 +282,13 @@ def publish(off):
     with open(tmp, "w") as f:
         f.writelines(n + "\n" for n in sorted(off))
     os.replace(tmp, path)
-    subprocess.run(["hyprctl", "eval", "saneland_screens_sync()"],
-                   capture_output=True, timeout=5)
+    r = subprocess.run(["hyprctl", "eval", "saneland_screens_sync()"],
+                       capture_output=True, text=True, timeout=5)
+    if "error" in r.stdout:
+        # The config half isn't loaded: hypr/lua/screen-power.lua is missing
+        # from the running config (an install that needs re-running, or a
+        # config error further up).
+        log("the compositor did not take the list: " + r.stdout.strip())
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +321,7 @@ def main():
     warned = set()
     last_wall = time.time()
     was_blanked = False
+    last_publish = 0.0
     publish(off)      # a fresh, empty list: nothing is held off by a past run
 
     while True:
@@ -412,6 +418,17 @@ def main():
             # neighbours on the dock too, which blink when an output is switched.
             for name in ext:
                 judge_after[name] = now + GRACE
+            last_publish = now
+        elif off & enabled and enabled - off and now - last_publish > 10:
+            # A listed output is on anyway. Something other than us switched
+            # it — a rule issued by hand, or a config that was reloaded while
+            # screen-power.lua was briefly not part of it (seen when a git
+            # checkout swapped the live config under the compositor). The list
+            # is still right, so say it again.
+            log("held-off output is on again, re-applying: "
+                + " ".join(sorted(off & enabled)))
+            publish(off)
+            last_publish = now
 
 
 if __name__ == "__main__":
