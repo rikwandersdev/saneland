@@ -52,8 +52,12 @@ hl.on("hyprland.start", function()
     hl.exec_cmd(bin .. "hypr-alttab-daemon")            -- MRU window stack for ALT+Tab
     hl.exec_cmd(bin .. "hypr-keep-screen-focus")        -- stay on a screen whose last window just closed
     hl.exec_cmd(bin .. "hypr-notify-focus")             -- clicking a notification focuses its app's window
-    hl.exec_cmd(bin .. "hypr-workspace-blocks --watch") -- pin each screen's block of 12 workspaces to it, by rank (survives a cable moving to another port)
-    hl.exec_cmd(bin .. "hypr-adopt-orphans --watch")    -- unplug a screen -> its windows merge into the same tag on the one that's left
+    -- pin each screen's block of 12 workspaces to it, by rank (survives a cable
+    -- moving to another port). On a screen coming or going it also runs
+    -- hypr-adopt-orphans (the windows of a screen that left merge into the same
+    -- tag on the one that's left) and keeps the other screens on the tag and
+    -- window they were on
+    hl.exec_cmd(bin .. "hypr-workspace-blocks --watch")
     -- a monitor switched off at its power button is dropped like an unplugged one
     -- (asks each monitor over DDC/CI; needs udev/60-saneland-ddc.rules, exits quietly without)
     hl.exec_cmd(bin .. 'hypr-screen-power 2>>"${XDG_RUNTIME_DIR:-/tmp}/hypr-screen-power.log"')

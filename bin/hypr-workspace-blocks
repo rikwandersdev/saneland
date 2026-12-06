@@ -37,6 +37,21 @@
 # bin/theme reloads on every dark/light switch — without that case the pinning
 # would quietly disappear the first time you changed theme.
 #
+# A SCREEN COMING OR GOING RENUMBERS THE OTHERS. Rank is a position among the
+# screens that are on, so switching the left one of two off turns the right
+# one's block from 13-24 into 1-12, and switching it back on turns it into
+# 13-24 again. The windows follow (hypr-adopt-orphans), and so must the view:
+# a screen that stays on keeps showing the SAME TAG, in whatever its block is
+# now, with the same window focused. So a hot-plug pass is one batch — the
+# window moves, the workspace each screen shows, the focus — and the screens
+# change once, with the windows already under them.
+#
+# That works from what the screens show when the pass runs, which needs one
+# thing set right first: a screen that comes back is handed the workspaces it
+# used to hold by Hyprland, including one another screen may be showing, and
+# that screen is given something else to show. hypr/lua/keep-view.lua undoes
+# that inside the compositor, before a frame of it is drawn.
+#
 # Usage:
 #   hypr-workspace-blocks           apply once, now
 #   hypr-workspace-blocks --watch   daemon: re-apply on monitor add/remove and
@@ -51,8 +66,13 @@ source "${HOME}/.local/bin/hypr-lib.sh"
 # only works because they agree.
 WS_PER_MON=$HYPR_WS_PER_MON
 
+# apply [hotplug] — pin the blocks, then put every screen on a workspace of
+# its own block. With `hotplug` (a screen was added or removed) the windows are
+# gathered or sent home in the same step, and the focus stays where it is.
 apply() {
-    local monitors names n r k ws batch sep focused act lo hi
+    local hotplug=${1:-} monitors names n r k ws batch
+    local moves='[]' switches name target cur addr='' focus=''
+    local -A shows=()
 
     monitors=$(hyprctl -j monitors 2>/dev/null) || return 0
     mapfile -t names < <(jq -r 'sort_by(.id) | .[].name' <<<"$monitors" 2>/dev/null)
@@ -77,32 +97,69 @@ apply() {
     done
     hyprctl eval "$batch" >/dev/null 2>&1
 
-    # A screen Hyprland gave a workspace to BEFORE these rules existed — at
-    # login, or in the instant a monitor is plugged in — is still showing it,
-    # and it is outside that screen's block (workspace 25, above). Switch it to
-    # its own first tag. Windows stranded on the workspace it leaves are
-    # hypr-adopt-orphans' job: it runs on the same events and moves anything
-    # outside the live range to the same tag on the screen it is on, which is
-    # the workspace we are switching to here.
+    # The windows: out of range -> same tag on the screen they are on, and
+    # back home when their screen returns. Planned now, moved in the batch.
+    if [[ -n $hotplug ]]; then
+        addr=$(hypr_active_addr) || addr=''
+        moves=$("${HOME}/.local/bin/hypr-adopt-orphans" --print)
+        [[ -n $moves ]] || moves='[]'
+    fi
+    batch=$(hypr_move_batch <<<"$moves")
+    [[ -n $batch ]] && batch+=' ; '
+
+    # Which screen has to change workspace, and to what: `NAME<TAB>WORKSPACE`.
+    # A screen showing a workspace outside its own block goes to the SAME TAG
+    # inside it. That is a screen whose block was just renumbered, and also one
+    # Hyprland gave a workspace to before the rules existed (at login, or in
+    # the instant a monitor is plugged in: the first free one, 25, outside
+    # every block).
     #
-    # focusmonitor is the only way to aim a workspace switch at a specific
-    # screen, so the focused screen is put back afterwards.
-    focused=$(jq -r 'map(select(.focused))[0].name // empty' <<<"$monitors")
+    # Special workspaces have negative ids — a screen showing a scratchpad is
+    # doing what it was told, leave it be.
+    switches=$(jq -r --argjson per "$WS_PER_MON" '
+        sort_by(.id) | to_entries[]
+        | .key as $r | .value as $m
+        | $m.activeWorkspace.id as $act
+        | select($act != null and $act > 0)
+        | ($r * $per + (($act - 1) % $per) + 1) as $to
+        | select($to != $act)
+        | "\($m.name)\t\($to)"' <<<"$monitors" 2>/dev/null)
 
-    for (( r = 0; r < n; r++ )); do
-        act=$(jq -r --arg m "${names[r]}" \
-            'map(select(.name == $m))[0].activeWorkspace.id // empty' <<<"$monitors")
-        # Special workspaces have negative ids — a screen showing a scratchpad
-        # is doing what it was told, leave it be.
-        [[ $act =~ ^[0-9]+$ ]] || continue
-        lo=$(( r * WS_PER_MON + 1 ))
-        hi=$(( lo + WS_PER_MON - 1 ))
-        (( act >= lo && act <= hi )) && continue
-        hypr_focus_monitor "${names[r]}"
-        hypr_dispatch "hl.dsp.focus({ workspace = \"$lo\", on_current_monitor = true })"
-    done
+    while IFS=$'\t' read -r name cur; do
+        [[ -n $name ]] && shows[$name]=$cur
+    done < <(jq -r '.[] | "\(.name)\t\(.activeWorkspace.id)"' <<<"$monitors" 2>/dev/null)
 
-    [[ -n $focused ]] && hypr_focus_monitor "$focused"
+    # focus({ monitor }) is the only way to aim a workspace switch at a specific
+    # screen, so where the focus belongs is settled afterwards, below.
+    while IFS=$'\t' read -r name target; do
+        [[ -n $name ]] || continue
+        shows[$name]=$target
+        batch+="dispatch hl.dsp.focus({ monitor = \"$name\" }) ; "
+        batch+="dispatch hl.dsp.focus({ workspace = \"$target\", on_current_monitor = true }) ; "
+    done <<<"$switches"
+
+    [[ -n $batch ]] || return 0
+
+    # The focused window keeps the focus, if it ends up somewhere a screen
+    # shows — which it does whenever it moved with its tag. Otherwise (it
+    # belongs to a screen that just came back, and went to a workspace that
+    # screen isn't showing) going after it would change what a screen shows,
+    # and the focus stays with the screen it was on.
+    if [[ -n $addr ]]; then
+        ws=$(jq -r --arg a "$addr" 'map(select(.addr == $a))[0].ws // empty' <<<"$moves" 2>/dev/null)
+        [[ -n $ws ]] || ws=$(hypr_client "$addr" | jq -r '.workspace.id // empty' 2>/dev/null)
+        for name in "${!shows[@]}"; do
+            [[ -n $ws && ${shows[$name]} == "$ws" ]] \
+                && focus="dispatch hl.dsp.focus({ window = \"address:$addr\" })"
+        done
+    fi
+    if [[ -z $focus ]]; then
+        name=$(jq -r 'map(select(.focused))[0].name // empty' <<<"$monitors")
+        [[ -n $name ]] && focus="dispatch hl.dsp.focus({ monitor = \"$name\" })"
+    fi
+
+    # One batch, so the screens change once.
+    hyprctl --batch "$batch$focus" >/dev/null 2>&1
     return 0
 }
 
@@ -115,19 +172,21 @@ hypr_events_open || exit 0
 # `>>` is matched explicitly so monitoraddedv2 — which Hyprland emits alongside
 # every monitoradded — falls through instead of running the pass twice.
 #
-# The pause lets Hyprland finish moving the workspaces of a screen that just
-# left. It is deliberately shorter than hypr-adopt-orphans' 0.5s on the same
-# events: the blocks should be pinned before it decides which windows are out
-# of range. Neither order is wrong — both compute the destination from rank,
-# and both passes are idempotent — this just keeps the common case in order.
+# The pause after a removal lets Hyprland finish moving the workspaces of the
+# screen that just left. An added screen needs next to none: Hyprland has done
+# its part by the time it says so.
 #
 # `hyprctl eval` of a workspace rule does not itself emit configreloaded, so a
 # pass cannot retrigger this loop.
 while IFS= read -r line <&3; do
     case "$line" in
-        monitoradded'>>'*|monitorremoved'>>'*)
+        monitoradded'>>'*)
+            sleep 0.1
+            apply hotplug
+            ;;
+        monitorremoved'>>'*)
             sleep 0.3
-            apply
+            apply hotplug
             ;;
         configreloaded'>>'*)
             apply

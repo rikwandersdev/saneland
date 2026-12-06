@@ -62,13 +62,19 @@ hypr_client() {
         | jq -c --arg a "$1" '.[]? | select(.address == $a)' 2>/dev/null
 }
 
-# hypr_move_silently — move windows to workspaces as ONE batch, so Hyprland
-# applies the whole plan in a single step, and without following any of them
-# (the view stays where it is). Reads a JSON array of {addr, ws} on stdin.
-# Returns 1 if the array was empty and nothing was sent.
+# hypr_move_batch — turn a JSON array of {addr, ws} on stdin into the `hyprctl
+# --batch` text that moves each window to its workspace without following it
+# (the view stays where it is). Prints nothing for an empty array.
+hypr_move_batch() {
+    jq -r 'map("dispatch hl.dsp.window.move({ workspace = \"\(.ws)\", follow = false, window = \"address:\(.addr)\" })") | join(" ; ")' 2>/dev/null
+}
+
+# hypr_move_silently — apply such an array as ONE batch, so Hyprland makes the
+# whole plan in a single step. Returns 1 if the array was empty and nothing was
+# sent.
 hypr_move_silently() {
     local batch
-    batch=$(jq -r 'map("dispatch hl.dsp.window.move({ workspace = \"\(.ws)\", follow = false, window = \"address:\(.addr)\" })") | join(" ; ")' 2>/dev/null)
+    batch=$(hypr_move_batch)
     [[ -n $batch ]] || return 1
     hyprctl --batch "$batch" >/dev/null 2>&1
 }

@@ -39,7 +39,13 @@
 #
 # Usage:
 #   hypr-adopt-orphans            one pass, now — "gather my lost windows"
-#   hypr-adopt-orphans --watch    daemon: one pass per monitor add/remove
+#   hypr-adopt-orphans --print    the same, but print the moves instead of
+#                                 making them (the records ARE written)
+#
+# Not a daemon: hypr-workspace-blocks --watch makes a pass on every monitor
+# add/remove, with --print, and sends the moves in one batch with the workspace
+# each screen is to show and the window that keeps focus — so the windows and
+# the view under them change in the same step.
 #
 # A pass is idempotent and does nothing at all when every window is already in
 # range, which is the single-monitor case and the normal case on every screen.
@@ -49,10 +55,7 @@
 # external, and the windows come back on it.
 #
 # The block a window is adopted into is pinned to a screen by
-# hypr-workspace-blocks, which runs on the same events and re-derives those
-# rules from rank. It debounces 0.2s shorter than this pass so the pinning is
-# in place first; if the order ever came out the other way both are idempotent
-# and both compute the destination from rank, so the result is the same.
+# hypr-workspace-blocks, just before it runs this pass.
 
 set -uo pipefail
 source "${HOME}/.local/bin/hypr-lib.sh"
@@ -145,34 +148,25 @@ plan() {
     '
 }
 
+# pass [print] — make the plan and write the records. The moves are applied
+# here, or with `print` left to the caller: printed as a JSON array of
+# {addr, ws}, for hypr_move_batch.
 pass() {
-    local p
+    local p moves
 
     p=$(plan) || return 0
     [[ -n $p ]] || return 0
+    moves=$(jq -c '.moves' <<<"$p" 2>/dev/null)
 
-    # Silently, so a rescue never drags your view to another workspace.
-    jq -c '.moves' <<<"$p" 2>/dev/null | hypr_move_silently \
-        && echo "hypr-adopt-orphans: moved $(jq '.moves | length' <<<"$p") window(s)" >&2
+    if [[ -n ${1:-} ]]; then
+        printf '%s\n' "$moves"
+    else
+        # Silently, so a rescue never drags your view to another workspace.
+        hypr_move_silently <<<"$moves" \
+            && echo "hypr-adopt-orphans: moved $(jq 'length' <<<"$moves") window(s)" >&2
+    fi
 
     jq -r '.records[] | [.addr, .home, .merged, .class] | @tsv' <<<"$p" >"$CACHE" 2>/dev/null
 }
 
-pass
-
-[[ ${1:-} == --watch ]] || exit 0
-
-hypr_events_open || exit 0
-
-# `>>` is matched explicitly so monitoraddedv2 — which Hyprland emits alongside
-# every monitoradded — falls through instead of running the pass twice. The
-# pause lets Hyprland finish relocating the workspaces of a screen that just
-# left; enumerating during that is what would see them in their old places.
-while IFS= read -r line <&3; do
-    case "$line" in
-        monitoradded'>>'*|monitorremoved'>>'*)
-            sleep 0.5
-            pass
-            ;;
-    esac
-done
+if [[ ${1:-} == --print ]]; then pass print; else pass; fi

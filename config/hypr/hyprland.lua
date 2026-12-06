@@ -187,6 +187,7 @@ source("local.lua", ctx.v)
 
 module("lid")
 module("screen-power")
+module("keep-view")
 module("binds")
 module("plugins")
 

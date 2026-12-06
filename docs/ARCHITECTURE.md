@@ -9,7 +9,7 @@ that cost real debugging time.
   modules share (paths, the `v` variables table, the tag keys, the recorded
   monitor rules) and runs them in order from **`config/hypr/lua/`**:
   `settings` → `autostart` → `rules` → `new-windows` → *(your `local.lua`)* →
-  `lid` → `screen-power` → `binds` → `plugins`. Each module is run through `pcall`, and errors
+  `lid` → `screen-power` → `keep-view` → `binds` → `plugins`. Each module is run through `pcall`, and errors
   are raised together at the end, so a typo in one file reaches the
   config-error banner without costing you the keybinds in another. A module
   missing from `~/.config/hypr/lua/` (a per-file overlay install that hasn't
@@ -243,8 +243,7 @@ Closing the lid does the same thing from the other end: `eDP-1` goes away,
 every surviving rank drops by one, and it's the *external's* block that falls
 out of range.
 
-`bin/hypr-adopt-orphans --watch` (a `monitoradded`/`monitorremoved` listener)
-closes the hole with one rule: **a window outside the range the live monitors
+`bin/hypr-adopt-orphans` closes the hole with one rule: **a window outside the range the live monitors
 can address moves to the same tag on the screen it is on now.** External tag 3
 merges into laptop tag 3 — same number, so it's findable without being told,
 and windows that were grouped stay grouped. Written as "outside the live
@@ -259,6 +258,38 @@ used, when the window closes, and when you move it, so nothing accumulates —
 and a file left by a previous session matches no live address, so it clears
 itself. The class is compared alongside the address because Hyprland addresses
 are pointers and a closed window's address can be reissued to a new one.
+
+### The other screens don't move
+
+A screen coming or going renumbers the ones that stay — the right-hand screen
+of two is 13-24 while the left one is on and 1-12 while it is off — and through
+that they keep showing the **same tag with the same window focused**. Two
+things make it so.
+
+**One pass, one batch.** `hypr-workspace-blocks --watch` is the only listener
+for `monitoradded`/`monitorremoved`. It pins the blocks, asks
+`hypr-adopt-orphans --print` for the window moves, and sends those together
+with the workspace each screen is to show (same tag, in its new block) and the
+window that keeps focus as a single `hyprctl --batch`. Windows and the view
+under them change in the same step. As two daemons on the same events — which
+it used to be — the windows left before the view followed, the view went to
+the block's *first* tag, and nobody put the focus back.
+
+**Hyprland's own reshuffle is undone before it is drawn.** Hyprland remembers
+which screen every workspace was moved off, and hands them back when that
+screen returns, including the one it was last showing. Since a leaving screen's
+windows merge into the *same* workspace numbers the remaining screen uses, the
+workspace being handed back is often the one you are looking at on the other
+screen — which is then given something else to show, focus and all. No setting
+turns that off (the memory is only dropped when the workspace is destroyed),
+and correcting it over the socket lands about a second late, because enabling
+an output blocks the compositor for that long. `lua/keep-view.lua` does it
+from inside: it keeps a note of what each screen shows and which window has
+focus, taken whenever the desktop has been quiet for 300 ms after a focus or
+workspace change, and restores from it in `monitor.added`, in the same
+compositor tick as the reshuffle. The note is deliberately not taken on the
+change itself: Hyprland's reshuffle arrives as those very events immediately
+ahead of `monitor.added`, and the note has to predate them.
 
 Run it with no arguments for a one-shot "gather my lost windows" — a pass is
 idempotent and a no-op whenever everything is already in range.
@@ -365,7 +396,7 @@ and any state it keeps lives where the rest of the script can see it.
 
 That block is `hypr_events_open` in `bin/hypr-lib.sh`; nothing spells it out
 by hand any more. Used by `hypr-max-on-open`, `hypr-window-order`,
-`hypr-raise-focused`, `hypr-keep-screen-focus`, `hypr-adopt-orphans --watch`,
+`hypr-raise-focused`, `hypr-keep-screen-focus`,
 `hypr-workspace-blocks --watch`, `hypr-wallpaper-rotate`, `hypr-state.sh` and
 `eww-bars.sh --watch`. `hypr-notify-focus` builds the same shape itself because
 it merges a second stream (D-Bus) onto the fd.
