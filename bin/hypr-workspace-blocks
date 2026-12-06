@@ -138,6 +138,25 @@ apply() {
         batch+="dispatch hl.dsp.focus({ workspace = \"$target\", on_current_monitor = true }) ; "
     done <<<"$switches"
 
+    # A workspace that sits on a screen other than the one its block belongs
+    # to goes to its own screen. The rules above only place a workspace when it
+    # is CREATED; one that already exists stays where it is — after a screen
+    # returns, Hyprland's own shuffling leaves that screen's workspaces on
+    # whichever screen held them meanwhile. Such a workspace opens on the wrong
+    # screen: mod+2 on the left screen shows it on the right one.
+    #
+    # One a screen is still showing after the switches above is left alone (it
+    # can only be a special case this pass doesn't own). Moving a workspace
+    # that isn't shown doesn't change what its new screen shows.
+    while IFS=$'\t' read -r ws name; do
+        [[ -n $ws ]] || continue
+        r=$(( (ws - 1) / WS_PER_MON ))
+        (( r < n )) || continue
+        [[ $name == "${names[r]}" || ${shows[$name]:-} == "$ws" ]] && continue
+        batch+="dispatch hl.dsp.workspace.move({ workspace = \"$ws\", monitor = \"${names[r]}\" }) ; "
+    done < <(hyprctl -j workspaces 2>/dev/null \
+             | jq -r '.[] | select(.id > 0) | "\(.id)\t\(.monitor)"' 2>/dev/null)
+
     [[ -n $batch ]] || return 0
 
     # The focused window keeps the focus, if it ends up somewhere a screen

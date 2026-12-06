@@ -180,6 +180,13 @@ It also switches a screen that is showing a workspace outside its own block
 onto its first tag, which is the state a monitor is in for the moment between
 appearing and being pinned.
 
+A rule only places a workspace when it is *created*. One that already exists
+stays on whatever screen holds it — and after a screen returns, Hyprland's own
+shuffling leaves that screen's workspaces on the screen that kept them
+meanwhile. Such a workspace opens on the wrong screen (`mod+2` on the left
+screen shows it on the right one), so every pass also moves each existing
+workspace onto the screen its block belongs to.
+
 It listens for `configreloaded` as well as the monitor events: `hyprctl reload`
 re-reads the config from disk and drops every runtime `keyword` with it, and
 `bin/theme` reloads on every dark/light switch.
