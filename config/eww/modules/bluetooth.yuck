@@ -65,11 +65,15 @@
 ;;    connecting / disconnecting (.popup-row.connecting, accent + sync glyph)
 ;;    error (.popup-row.error, critical color + warning glyph)
 ;; Wraps device-row with the bluetooth-specific bits: device name as the
-;; label and the connect/disconnect action. No trailing icon.
+;; label and the connect/disconnect action. The trailing slot carries the
+;; device's battery level when it reports one ("" otherwise, which hides
+;; the slot); it turns critical at 15% and below.
 (defwidget bluetooth-popup-device [device]
   (device-row :state {device.state} :active {device.connected} :name {device.name}
               :onclick "~/.config/eww/scripts/bluetooth-device.sh ${device.mac}"
-              :trailing-icon "" :trailing-class "" :trailing-tooltip ""))
+              :trailing-icon {device.battery != "" ? "${device.battery}%" : ""}
+              :trailing-class {device.battery_low ? "bluetooth-battery low" : "bluetooth-battery"}
+              :trailing-tooltip "Battery level"))
 
 (defwidget bluetooth-popup-devices []
   (box :orientation "v" :space-evenly false :spacing 1

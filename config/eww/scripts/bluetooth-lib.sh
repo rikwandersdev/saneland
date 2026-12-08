@@ -90,3 +90,36 @@ bt_pipewire_macs() {
         | tr 'a-f_' 'A-F:' \
         | sort -u)
 }
+
+# bt_battery_levels -> prints one "MAC PERCENT" line per bluetooth device
+# whose charge level is readable (MAC colon/upper, PERCENT a bare integer).
+#
+# UPower is the one place both kinds of bluetooth battery end up: the
+# kernel's HID batteries (keyboards, mice — /sys/class/power_supply/
+# hid-<mac>-battery) and BlueZ's own Battery1 interface (headsets, LE
+# devices — native-path /org/bluez/hciN/dev_AA_BB_...). Either way the MAC
+# is in the `serial` or `native-path` field, so one `upower -d` (~15ms)
+# covers every device with no per-device call. Devices that report no
+# battery simply have no line; no upower -> no lines at all.
+bt_battery_levels() {
+    command -v upower >/dev/null 2>&1 || return 0
+    upower -d 2>/dev/null | awk '
+        function flush() {
+            if (mac != "" && pct != "") print mac, pct
+            mac = ""; pct = ""
+        }
+        /^Device:/ { flush() }
+        /^[[:space:]]+(native-path|serial):/ {
+            if (mac == "" && match($0, /([0-9A-Fa-f][0-9A-Fa-f][:_]){5}[0-9A-Fa-f][0-9A-Fa-f]/)) {
+                mac = toupper(substr($0, RSTART, RLENGTH))
+                gsub(/_/, ":", mac)
+            }
+        }
+        # UPower flags a placeholder reading as "0% (should be ignored)".
+        /^[[:space:]]+percentage:/ && !/ignored/ {
+            pct = $2
+            sub(/%.*/, "", pct); sub(/\..*/, "", pct)
+            if (pct !~ /^[0-9]+$/) pct = ""
+        }
+        END { flush() }'
+}

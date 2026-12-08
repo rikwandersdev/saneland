@@ -60,6 +60,17 @@
 .network-lock.open {
     color: $warning;
 }
+// Trailing battery level on a bluetooth device row ("89%"). Dim like the
+// wifi padlock so it stays a quiet aside to the device name, even on the
+// accent-coloured connected row; critical once the device needs charging.
+.bluetooth-battery {
+    color: $fg-dim;
+    font-size: 0.9em;
+    padding-left: 8px;
+}
+.bluetooth-battery.low {
+    color: $critical;
+}
 // Collapsible "Options" disclosure shared by every systray popup
 // (audio/network/battery/bluetooth) via the `options-section` widget.
 // The header row and its revealed body live inside one filled, rounded

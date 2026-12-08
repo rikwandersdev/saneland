@@ -41,7 +41,8 @@
 ;; the labels line up; `state` selects the colour class + glyph (error /
 ;; connecting / disconnecting / else) and `active` picks ● vs ○ for the
 ;; connected/selected row. `trailing-*` is an optional right-aligned icon
-;; (the network list passes a lock glyph; bluetooth passes empty strings).
+;; (the network list passes a lock glyph; bluetooth a battery percentage;
+;; audio passes empty strings).
 ;; NB: a (children) slot does NOT work here — eww 0.5 doesn't propagate
 ;; children into a widget instantiated inside a (for) loop — so the
 ;; trailing icon is passed explicitly instead.

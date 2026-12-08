@@ -4,7 +4,12 @@
 # Emits one JSON object per change:
 #   {"powered": bool, "transitioning": bool, "target": str,
 #    "connected_count": int, "connected_name": str,
-#    "devices": [{mac, name, connected: bool, state: str}]}
+#    "devices": [{mac, name, connected: bool, state: str, battery: str,
+#                 battery_low: bool}]}
+# `battery` is the charge percentage as a bare number ("89"), or "" when
+# the device is not connected or reports no readable level; `battery_low`
+# is true at 15% and below (decided here so the widget never has to
+# compare an empty string numerically).
 #
 # Reactivity:
 #   - `gdbus monitor --system --dest org.bluez` for D-Bus PropertyChanged
@@ -18,7 +23,9 @@
 # exactly THREE: one `show` for adapter state, one `devices Paired`
 # for the list, one `devices Connected` for the connected subset.
 # Doing per-device `bluetoothctl info MAC` would 8x that cost and was
-# the source of an earlier perf cliff.
+# the source of an earlier perf cliff. Battery levels come from a single
+# `upower -d` (see bt_battery_levels), and only while something is
+# connected.
 
 set -uo pipefail
 
@@ -31,7 +38,7 @@ mkdir -p "$device_state_dir"
 emit() {
     local powered powered_bool power_state transitioning target
     local paired_raw connected_raw connected_mac_set
-    local devices_json connected_count lines=()
+    local devices_json connected_count battery_levels="" lines=()
 
     paired_raw=$(bluetoothctl devices Paired 2>/dev/null)
     connected_raw=$(bluetoothctl devices Connected 2>/dev/null)
@@ -52,7 +59,10 @@ emit() {
     # skip the pactl calls entirely on the idle 5s poll.
     BT_PW_AVAILABLE=0
     BT_PW_MACS=""
-    [[ -n $connected_mac_set ]] && bt_pipewire_macs
+    if [[ -n $connected_mac_set ]]; then
+        bt_pipewire_macs
+        battery_levels=$(bt_battery_levels)
+    fi
 
     # IFS=' ' is explicit because the SIGUSR1 trap (which calls this
     # function) can fire mid-`IFS= read -r line` in the outer gdbus
@@ -60,7 +70,7 @@ emit() {
     # mac name` slurps the whole line into $mac.
     while IFS=' ' read -r mac name; do
         [[ -z $mac ]] && continue
-        local connected=false device_state
+        local connected=false device_state battery=""
         if grep -qxF "$mac" <<< "$connected_mac_set"; then
             connected=true
             # Downgrade a phantom audio link: BlueZ says connected but
@@ -86,9 +96,14 @@ emit() {
         else
             device_state=idle
         fi
+        # Only a usably-connected device gets a level: a phantom link's
+        # last reading is stale.
+        $connected && battery=$(awk -v m="$mac" '$1 == m {print $2; exit}' <<< "$battery_levels")
         lines+=("$(jq -nc --arg m "$mac" --arg n "$name" \
                           --argjson c "$connected" --arg s "$device_state" \
-            '{mac: $m, name: $n, connected: $c, state: $s}')")
+                          --arg b "$battery" \
+            '{mac: $m, name: $n, connected: $c, state: $s, battery: $b,
+              battery_low: ($b != "" and ($b | tonumber) <= 15)}')")
     done < <(echo "$paired_raw" | sed -E 's/^Device ([^ ]+) (.+)$/\1 \2/')
 
     if (( ${#lines[@]} > 0 )); then
