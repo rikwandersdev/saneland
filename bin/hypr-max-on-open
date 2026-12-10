@@ -44,7 +44,8 @@
 #     restored instead. Real fullscreen (mod+Shift+m, or an app's own F11) is
 #     left untouched.
 #
-#   - On move to another screen: a window that was filling — or snapped to
+#   - On move to another screen (by you, or because a screen came or went and
+#     took its workspace along): a window that was filling — or snapped to
 #     a half or quarter of, or a centered column of — the screen it came from
 #     is given the same rectangle of the new one (a column keeps its width as
 #     a share of the screen). Moving a window does not resize it, so it
@@ -436,7 +437,7 @@ refit_window() {
 
         if hypr_fills_work_area "$w" "$h"; then
             hypr_set_max "$addr"
-            echo "hypr-max-on-open: refit $addr as maximized ($WORK_MON -> $here)" >&2
+            echo "hypr-max-on-open: refit $addr as maximized (${o%% *} -> $here)" >&2
             return 0
         fi
 
@@ -1167,21 +1168,25 @@ while IFS= read -r line <&3; do
             refit_window "$addr_full" &
             ;;
 
-        monitorremoved'>>'*)
+        monitoradded'>>'*|monitorremoved'>>'*)
             touch "$settle_file"
 
-            # Not every window that lost its screen is announced by a
-            # movewindow: Hyprland relocates the screen's workspaces wholesale,
-            # and hypr-adopt-orphans only moves the ones left out of range. So
-            # give every floating window the refit once things have settled —
-            # after that pass (0.5s) has put them on their new tags. Ones it
-            # moved have usually been refitted already, and come out of
-            # refit_window untouched.
+            # A screen coming or going moves windows that no movewindow ever
+            # announces: Hyprland relocates WORKSPACES wholesale — off a screen
+            # that left, and back onto one that returned (open the lid, and the
+            # workspaces the external was holding for the panel go home to it,
+            # their windows still the size of the external) — and so does
+            # hypr-workspace-blocks; hypr-adopt-orphans only moves the windows
+            # left out of range. So give every floating window the refit once
+            # things have settled — after that pass (0.1-0.5s) has put them on
+            # their new tags. Ones it moved have usually been refitted already,
+            # and come out of refit_window untouched, as does every window
+            # that stayed on its screen.
             # Inside the settle window, so the poller adopts the new sizes as
             # Hyprland's doing rather than remembering them as yours.
             (
                 sleep 1
-                echo "hypr-max-on-open: screen removed; refitting with $(wc -l <"$areas_file" 2>/dev/null || echo 0) known work area(s)" >&2
+                echo "hypr-max-on-open: ${line%%>>*}; refitting with $(wc -l <"$areas_file" 2>/dev/null || echo 0) known work area(s)" >&2
                 hyprctl -j clients 2>/dev/null \
                     | jq -r '.[] | select(.floating and .fullscreen == 0 and .mapped) | .address' \
                     | while read -r a; do refit_window "$a"; done
@@ -1189,7 +1194,7 @@ while IFS= read -r line <&3; do
             ;;
 
         monitoradded*|monitorremoved*)
-            # Prefix match, so the v2 spellings are covered too. Hyprland is
+            # The v2 spellings, which repeat the two above. Hyprland is
             # about to move workspaces between outputs and resize everything on
             # them; arm the settle window so none of that is mistaken for a
             # decision of yours. See settle_file.
