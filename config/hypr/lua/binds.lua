@@ -96,7 +96,53 @@ bind(mod .. ", k", exec(bin .. "hypr-focus-dir u"))
 -- walking past every window on this screen in that direction, and needs you to
 -- know which way the other screen is. Sits above mod+Tab on purpose. Inert on a
 -- single screen.
-bind(mod .. ", grave", hl.dsp.focus({ monitor = "+1" }))
+--
+-- Not hl.dsp.focus({ monitor = "+1" }): that lands on the workspace's own
+-- "last focused window", and when that window has since LEFT the workspace
+-- (thrown to the other screen with mod+shift+grave, say) Hyprland does not
+-- fall back to the next most recent one but to the first window at the
+-- screen's top-left corner in its window list. Every maximized window is at
+-- that corner, and the list is in stacking order, bottom first — so focus went
+-- to the BOTTOM of the pile, never the window the screen was showing (and
+-- hypr-raise-focused then pulled that one to the front). So the window is
+-- picked here, by focus history, which is also what the stacking follows.
+--
+-- from_window: the click bind below is on a screen Hyprland already counts as
+-- focused while the keyboard is still on a window elsewhere; an empty screen
+-- then needs the round trip described there to get past focusmonitor's
+-- already-focused early return.
+local function focus_screen(target, from_window)
+    local ws = target.active_special_workspace or target.active_workspace
+    local best
+    for _, w in ipairs(hl.get_windows()) do
+        if ws and w.workspace and w.workspace.id == ws.id and w.mapped and not w.hidden
+           and w.accepts_input and w.focus_history_id >= 0
+           and (not best or w.focus_history_id < best.focus_history_id) then
+            best = w
+        end
+    end
+    if best then
+        hl.dispatch(hl.dsp.focus({ window = "address:" .. best.address }))
+        return
+    end
+    local from = from_window and from_window.monitor
+    if from and from.name ~= target.name then
+        hl.dispatch(hl.dsp.focus({ monitor = from.name }))
+    end
+    hl.dispatch(hl.dsp.focus({ monitor = target.name }))
+end
+bind(mod .. ", grave", function()
+    local mons = hl.get_monitors()
+    if #mons < 2 then return end
+    local win = hl.get_active_window()
+    local cur = (win and win.monitor) or hl.get_active_monitor()
+    for i, m in ipairs(mons) do
+        if cur and m.name == cur.name then
+            focus_screen(mons[i % #mons + 1])
+            return
+        end
+    end
+end)
 -- The mouse twin of mod+grave: a left click on another screen's empty desktop
 -- or on its bar moves keyboard focus there, so the next mod+1 switches THAT
 -- screen's workspace. Clicking a window already did this (focusing a window
@@ -106,11 +152,11 @@ bind(mod .. ", grave", hl.dsp.focus({ monitor = "+1" }))
 -- The press alone gets halfway: Hyprland marks the clicked screen as the
 -- focused monitor, but keyboard focus stays on the window over on the other
 -- screen, and hypr-workspace (like every key bind) follows that window. So
--- whenever the focused window is not on the clicked screen, focus is bounced
--- through the window's screen and back: focusing the clicked screen directly
--- would hit focusmonitor's already-focused early return (see hypr-focus-dir),
--- and the round trip is what lands on that screen with its last-used window,
--- or with no window at all when it is empty.
+-- whenever the focused window is not on the clicked screen, focus is sent to
+-- that screen's last-used window (focus_screen above). When it is empty, focus
+-- is bounced through the window's screen and back: focusing the clicked screen
+-- directly would hit focusmonitor's already-focused early return (see
+-- hypr-focus-dir), and the round trip lands on it with no window focused.
 --
 -- On RELEASE, after the press has done its own focusing: a click on a window
 -- over there has by then focused it, and so has a window dragged across, so
@@ -124,12 +170,11 @@ bind(", mouse:272", function()
     local from = win and win.monitor
     if from then
         if from.name == target.name then return end
-        hl.dispatch(hl.dsp.focus({ monitor = from.name }))
     else
         local active = hl.get_active_monitor()
         if active and active.name == target.name then return end
     end
-    hl.dispatch(hl.dsp.focus({ monitor = target.name }))
+    focus_screen(target, win)
 end, { release = true, non_consuming = true })
 bind(mod .. ", Tab",       exec(bin .. "hypr-cycle-maximize"))      -- cycle next, re-apply maximize
 bind(mod .. " SHIFT, Tab", exec(bin .. "hypr-cycle-maximize prev"))
