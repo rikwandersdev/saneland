@@ -13,7 +13,8 @@
 #                                  window of the focused screen's current tag
 #
 # Bound to mod+z / mod+shift+z. The eww taskbar lists a tag's minimized windows
-# (dimmed) and restores on click; hypr-alttab-daemon restores one when Alt+Tab
+# (dimmed) and restores on click, and minimizes the focused window when its own
+# button is clicked; hypr-alttab-daemon restores one when Alt+Tab
 # lands on it. Both key off the `special:min` prefix, as does hypr-state.sh.
 
 set -uo pipefail

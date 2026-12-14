@@ -24,8 +24,10 @@
       (tag :n 9 :m m)  (tag :n 10 :m m) (tag :n 11 :m m) (tag :n 12 :m m))))
 
 ;; Per-tag taskbar — windows on the focused workspace, in creation order
-;; (from hypr-window-order). Click focuses the window — or, for a minimized
-;; one (listed dimmed, see hypr-minimize), restores it. App icon comes from
+;; (from hypr-window-order). Click focuses the window; clicking the one that
+;; already has focus minimizes it, and clicking a minimized one (listed dimmed,
+;; see hypr-minimize) restores it — so repeated clicks on a button toggle its
+;; window, as on other desktops. App icon comes from
 ;; the GTK icon theme using app_id as the icon name; the title text is
 ;; shown next to it, truncated.
 ;;
@@ -52,6 +54,8 @@
                 ;; special workspace open instead of bringing it back.
                 :onclick {w.minimized
                           ? "~/.local/bin/hypr-minimize restore ${w.id}"
+                          : w.focused
+                          ? "~/.local/bin/hypr-minimize ${w.id}"
                           : "hyprctl dispatch 'hl.dsp.focus({ window = [[address:${w.id}]] })'"}
           (box :orientation "h" :space-evenly false :spacing 6
             (image :icon "${w.icon}" :image-width 16 :image-height 16)
