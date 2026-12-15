@@ -1,7 +1,7 @@
 # Roadmap
 
 Planned work, roughly in priority order. Bug reports and ideas are welcome as
-[issues](https://github.com/gitaarik/saneland/issues).
+[issues](https://github.com/rikwandersdev/saneland/issues).
 
 ## Keyboard control for the bar
 

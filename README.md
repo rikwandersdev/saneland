@@ -138,7 +138,7 @@ Adding a distro is just a new `deps/<distro>.sh` mapping the IDs in
 ## Install
 
 ```bash
-git clone https://github.com/gitaarik/saneland.git
+git clone https://github.com/rikwandersdev/saneland.git
 cd saneland
 ./deps.sh             # install dependencies for your distro (or --print)
 ./install.sh          # symlink configs + scripts (--dry-run to preview)

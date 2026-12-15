@@ -298,7 +298,7 @@ API="https://commons.wikimedia.org/w/api.php"
 # throttles hard without one — this script was rate-limited (HTTP 429) during
 # development using a bare agent string. THROTTLE + the backoff in api() keep
 # a normal run comfortably inside the limits.
-USER_AGENT="saneland-wallpaper-fetch/1.0 (https://github.com/gitaarik/saneland)"
+USER_AGENT="saneland-wallpaper-fetch/1.0 (https://github.com/rikwandersdev/saneland)"
 : "${THROTTLE:=1}"             # seconds between API calls
 : "${MAX_RETRIES:=5}"
 
