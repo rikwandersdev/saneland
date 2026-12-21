@@ -25,8 +25,29 @@ CRIT_PCT=10        # critical-urgency "battery critically low"
 # our poll. We poll slowly when healthy and fast once discharging in a low band,
 # so the critical popup's percentage keeps pace with the eww systray (~30s)
 # instead of lagging a full slow cycle behind.
-INTERVAL=60        # seconds between polls when healthy / on AC
+INTERVAL=60        # seconds between polls when healthy / on battery
 FAST_INTERVAL=20   # seconds between polls while discharging at/below WARN_PCT
+CHARGER_INTERVAL=15  # seconds between polls on AC, to catch a flapping charger
+
+# Charger health. Plugged in, the battery should charge up to its target (the
+# charge limit when one is on — see charge-limit — else 100%). Two patterns
+# mean the charger, cable or port isn't doing its job:
+#   draining  on AC, below target, yet not charging for DRAIN_ALERT_SECS:
+#             the charger is too weak for the load, or faulty;
+#   flapping  AC dropping in and out, or the battery switching between
+#             charging and draining, FLAP_COUNT times within FLAP_WINDOW_SECS:
+#             a loose cable/port or a charger that keeps renegotiating.
+# Near the target some drift is normal (the EC lets a full battery sag a little
+# before topping it up, and holds it at a limit), so only a battery more than
+# TARGET_MARGIN below its target counts.
+DRAIN_ALERT_SECS=120
+FLAP_WINDOW_SECS=600
+FLAP_COUNT=6
+TARGET_MARGIN=5
+CHARGER_TIMEOUT_MS=30000
+
+# Overridable so the logic can be exercised against a fake sysfs tree.
+PS_DIR=${SANELAND_POWER_SUPPLY_DIR:-/sys/class/power_supply}
 
 # How long the warn popup stays on screen, in ms. swaync's global default for
 # normal-urgency notifications is short (5s here), which is easy to miss, so we
@@ -81,10 +102,10 @@ notify() {
 # Read the current state and act on it. Idempotent: safe to call on every
 # poll tick and on every power event.
 evaluate() {
-    cap=$(read_first /sys/class/power_supply/BAT*/capacity)
+    cap=$(read_first "$PS_DIR"/BAT*/capacity)
     local status online
-    status=$(read_first /sys/class/power_supply/BAT*/status)
-    online=$(read_first /sys/class/power_supply/A*/online)
+    status=$(read_first "$PS_DIR"/BAT*/status)
+    online=$(read_first "$PS_DIR"/A*/online)
     [[ -n $cap ]] || return
 
     # Treat "plugged in" as either the AC adapter reporting online or the
@@ -125,14 +146,123 @@ evaluate() {
         crit_shown_cap=""
     fi
 
+    check_charger "$online" "$status"
+
     # Poll fast while discharging in a low band so a persistent popup's
-    # percentage keeps pace with the draining battery; slow otherwise.
+    # percentage keeps pace with the draining battery, and on AC so the
+    # charger check sees flapping; slow otherwise.
     if (( charging == 0 && cap <= WARN_PCT )); then
         wait_secs=$FAST_INTERVAL
+    elif [[ $online == 1 ]]; then
+        wait_secs=$CHARGER_INTERVAL
     else
         wait_secs=$INTERVAL
     fi
 }
+
+# --- Charger health (see DRAIN_ALERT_SECS above) ---------------------------
+
+drain_since=""     # when the current on-AC-but-not-charging stretch began
+drain_alerted=0    # re-armed on unplug or once the battery reaches its target
+flap_times=()      # epoch seconds of recent AC / charge-direction switches
+flap_alerted=0
+last_online=""
+last_status=""
+charger_nid=""     # its own bubble, separate from the low-battery one
+
+# The battery's target %: the charge limit when it's on (from the status
+# charge-limit caches on every status/set/apply — reading it here costs no
+# sudo call), else 100.
+charge_target() {
+    local f="${XDG_RUNTIME_DIR:-/tmp}/saneland/charge-limit.status" json=""
+    [[ -r $f ]] && json=$(<"$f")
+    if [[ $json == *'"enabled":true'* && $json =~ \"limit\":([0-9]+) ]]; then
+        echo "${BASH_REMATCH[1]}"
+    else
+        echo 100
+    fi
+}
+
+# Watts flowing out of (or into) the battery: power_now where the driver has
+# it, else current × voltage.
+battery_watts() {
+    local d
+    for d in "$PS_DIR"/BAT*; do
+        if [[ -r $d/power_now ]]; then
+            awk -v p="$(<"$d/power_now")" 'BEGIN{printf "%.1f", p/1e6}'
+        else
+            awk -v i="$(<"$d/current_now")" -v v="$(<"$d/voltage_now")" \
+                'BEGIN{printf "%.1f", (i<0?-i:i)*v/1e12}'
+        fi
+        return
+    done 2>/dev/null
+}
+
+charger_alert() {   # charger_alert <title> <body>
+    charger_nid=$(notify-send --print-id -a "Battery" -u normal \
+        ${charger_nid:+-r "$charger_nid"} -t "$CHARGER_TIMEOUT_MS" \
+        "$1" "$2" 2>/dev/null)
+    # Also into the journal, so it can be lined up with other events later.
+    logger -t saneland-battery "$1: $2" 2>/dev/null
+}
+
+check_charger() {   # check_charger <online> <status>; reads $cap
+    local online=$1 status=$2 now=${SANELAND_NOW:-$EPOCHSECONDS} target below=0
+    target=$(charge_target)
+    (( cap < target - TARGET_MARGIN )) && below=1
+
+    # Flapping: count AC drops/returns, and (on AC, below target) switches
+    # between charging and draining. A switch near the target is the EC's
+    # normal top-up rhythm, hence the `below` condition.
+    if [[ -n $last_online && $online != "$last_online" ]]; then
+        flap_times+=("$now")
+    elif [[ $online == 1 && $last_online == 1 ]] && (( below )) \
+        && [[ "$last_status:$status" == Charging:Discharging \
+           || "$last_status:$status" == Discharging:Charging ]]; then
+        flap_times+=("$now")
+    fi
+    last_online=$online last_status=$status
+    local t recent=()
+    for t in "${flap_times[@]}"; do
+        (( now - t <= FLAP_WINDOW_SECS )) && recent+=("$t")
+    done
+    flap_times=("${recent[@]}")
+    if (( ${#flap_times[@]} >= FLAP_COUNT )); then
+        if (( ! flap_alerted )); then
+            charger_alert "Charger connection is unstable" \
+                "Charging switched on and off ${#flap_times[@]} times in $(( FLAP_WINDOW_SECS / 60 )) minutes. Check the cable, the USB-C port and the charger."
+            flap_alerted=1
+        fi
+    else
+        flap_alerted=0   # calm again: a new burst may alert again
+    fi
+
+    # Draining: plugged in, below target, yet not charging for a while.
+    if [[ $online == 1 && $status != Charging && $status != Full ]] && (( below )); then
+        drain_since=${drain_since:-$now}
+        local mins=$(( (now - drain_since) / 60 ))
+        if (( now - drain_since >= DRAIN_ALERT_SECS && ! drain_alerted )); then
+            if [[ $status == Discharging ]]; then
+                charger_alert "Charger isn't keeping up" \
+                    "Plugged in, yet the battery has been draining for ${mins} min ($(battery_watts) W, now ${cap}%). The charger is too weak for this load, or faulty."
+            else
+                charger_alert "Plugged in, but not charging" \
+                    "The battery has stayed at ${cap}% for ${mins} min (target ${target}%). Try another charger, cable or port."
+            fi
+            drain_alerted=1
+        fi
+    else
+        drain_since=""
+        # Re-arm only on unplug or once the target is reached, not on every
+        # brief charging blip — otherwise a charger that just about copes
+        # would alert every few minutes.
+        [[ $online != 1 ]] || (( ! below )) && drain_alerted=0
+    fi
+}
+
+# Sourced (by a test) rather than run: stop here, before the singleton lock
+# and the main loop.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 # Singleton: bail if a monitor is already running (leftover from a previous
 # Hyprland instance, or a manual re-run). The lock auto-releases on death, so

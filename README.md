@@ -60,6 +60,10 @@ hyprexpo.
   window, scroll-to-switch workspaces, a workspace overview, a desktop
   magnifier on super+scroll, super+-/+ or a touchpad pinch / three-finger
   swipe, brightness & battery helpers.
+- **Battery care** — low-battery alerts, a charge limit in the battery popup
+  (see [Battery charge limit](#battery-charge-limit)), and a warning when a
+  charger isn't keeping up (plugged in but draining or not charging) or keeps
+  cutting in and out — the early sign of a weak charger or a loose cable.
 - **No windows lost to a hot-plug** — unplug a screen and its windows merge
   into the same-numbered desktop on the screen that's left, instead of
   stranding themselves on desktops no key can reach. Plug it back in and they
