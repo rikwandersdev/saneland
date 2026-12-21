@@ -1,5 +1,5 @@
 // Battery popup — same card chrome as the audio popup, plus a 3-button
-// power-profile selector and a small footer with health/cycles/rate.
+// power-profile selector; health/cycles/rate sit under the time line.
 .battery-popup {
     background-color: $cell-bg;
     color: $fg;
@@ -72,6 +72,10 @@
 
 .battery-popup-time {
     color: $fg-dim;
+}
+.battery-popup-stats {
+    color: $fg-dim;
+    font-size: 12px;
 }
 .power-profile-row { padding: 2px 0; }
 .power-profile-button {

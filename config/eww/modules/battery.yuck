@@ -35,9 +35,9 @@
              :visible {battery-show-percent == "true"}))))
 
 ;; Battery popup — toggle by left-clicking the battery widget. Shows the
-;; charge state + time remaining, a power-profile selector (hidden when
-;; powerprofilesctl isn't installed), and a small footer with health,
-;; cycle count, and current power rate.
+;; charge state + time remaining with a line of health, cycle count and
+;; current power rate under it, and a power-profile selector (hidden when
+;; powerprofilesctl isn't installed).
 (defwidget battery-popup-status []
   (box :class "battery-popup-status" :orientation "v" :space-evenly false :spacing 6
     (box :orientation "h" :space-evenly false :spacing 10
@@ -70,7 +70,8 @@
     (label :class "battery-popup-time" :xalign 0
            :text {battery-info.time != ""
                   ? "${battery-info.time} ${battery-info.time_label}"
-                  : battery-info.time_label})))
+                  : battery-info.time_label})
+    (battery-popup-stats)))
 
 (defwidget battery-popup-profile-button [profile current label]
   (button :class {profile == current ? "power-profile-button active" : "power-profile-button"}
@@ -119,8 +120,8 @@
                :text {current-theme == "dark" ? "" : ""})
         (label :text {current-theme == "dark" ? "Switch to light" : "Switch to dark"})))))
 
-(defwidget battery-popup-footer []
-  (label :class "battery-popup-footer" :xalign 0
+(defwidget battery-popup-stats []
+  (label :class "battery-popup-stats" :xalign 0
          :text "Health ${battery-info.health}% · ${battery-info.cycles} cycles · ${battery-info.rate}"))
 
 (defwidget battery-popup-brightness []
@@ -170,5 +171,4 @@
       (pref-toggle :name "battery-show-percent" :value battery-show-percent
                    :label "Show battery percentage on bar"))
     (battery-popup-theme)
-    (battery-popup-footer)
     (battery-popup-brightness)))
