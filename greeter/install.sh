@@ -396,9 +396,10 @@ if getent group input >/dev/null && ! id -nG "$GREETER_USER" | grep -qw input; t
 fi
 
 # --- lid guard -------------------------------------------------------------
-# Keeps a docked laptop with its lid shut awake across logout and login, the
-# two moments when no compositor is driving the external screen and logind
-# takes that for "not docked". See lid-guard.sh. Takes effect at once, and it
+# Decides when a shut lid suspends: never while docked (also across logout and
+# login, when no compositor drives the external screen and logind takes that
+# for "not docked"), otherwise after a grace period. See lid-guard.sh. Takes
+# effect at once, and it
 # is the one piece here that does: everything else waits for the next greeter.
 run install -m 755 "$SRC/lid-guard.sh" "$ETC/saneland-lid-guard"
 did "write $ETC/saneland-lid-guard"
@@ -471,8 +472,8 @@ To apply it:
   sudo systemctl restart greetd     # ENDS YOUR SESSION — save your work first
 
 The login screen doesn't change until you do that (or reboot). One part is
-live already: saneland-lid-guard.service, which stops a shut lid from
-suspending the laptop while an external display is attached. Back out of
+live already: saneland-lid-guard.service, which keeps a shut lid from
+suspending the laptop while docked, and for five minutes otherwise. Back out of
 both with:
 
   sudo $SRC/install.sh --uninstall
