@@ -16,7 +16,7 @@ local monitor_rules, set_monitor = ctx.monitor_rules, ctx.set_monitor
 -- ----------------------------------------------------------------------------
 -- Lid closed with another screen attached: switch the laptop panel off and keep
 -- working on the other screen(s). Lid closed with nothing else attached: leave
--- it to logind, which suspends.
+-- it to logind, which suspends once greeter/lid-guard.sh's grace period is up.
 --
 -- Not suspending is logind's half and needs no setup while this compositor is
 -- up: HandleLidSwitchDocked defaults to `ignore`, and logind counts an external
@@ -107,12 +107,35 @@ local function attached()
     return panels, externals
 end
 
+-- Switching the panel OFF waits for the other screens to have been there for
+-- SETTLE_MS; switching it ON never waits.
+--
+-- A dock that is unplugged rarely lets go in one go: on 2026-12-21 its screens
+-- went, came back and went again within four seconds, and each arrival had the
+-- panel switched off again, so every flap left Hyprland with no screen at all.
+-- Each time it had none it made a stand-in output and took it away again a
+-- moment later, and a client that is binding an output as it disappears is
+-- killed for it ("global wl_output is unavailable"): XWayland with every X app,
+-- the portal, the browsers, the terminals, in one second. Waiting out the
+-- flapping keeps the panel on throughout, so there is always a screen.
+--
+-- A config load and Hyprland's start don't wait (see attached() for why the
+-- panel has to be off before the session's clients ever see it). The lid
+-- closing does: a panel behind a shut lid for a few more seconds costs nothing.
+local SETTLE_MS = 3000
+
 -- `loading` is the call made while the config is being read. A (re)load starts
 -- from no monitor rules at all, so the panel's "disabled" from last time is
 -- gone and the wildcard rule would switch it back on the moment the load
 -- finishes. The panel still READS as off at that point, so the rule has to be
 -- re-issued regardless of what it reads as.
-local function lid_sync(closed, loading)
+--
+-- `settled` is the call the settle timer makes once nothing has changed for
+-- SETTLE_MS. Any other call that finds the panel due to go off re-arms the
+-- timer instead, so every new arrival restarts the wait.
+local settle -- nil where hl.timer is missing: then nothing waits
+
+local function lid_sync(closed, loading, settled)
     if closed == nil then closed = lid_closed_now() end
     local panels, externals = {}, 0
     for _, m in ipairs(hl.get_monitors({ all = true })) do
@@ -141,7 +164,10 @@ local function lid_sync(closed, loading)
     end
     for _, m in ipairs(panels) do
         sys_panels[m.name] = nil
-        if want_off and (m.enabled or loading) then
+        if want_off and m.enabled and not loading and not settled and settle then
+            settle:set_enabled(false) -- restart the wait
+            settle:set_enabled(true)
+        elseif want_off and (m.enabled or loading) then
             set_monitor({ output = m.name, disabled = true })
         elseif not want_off and not m.enabled then
             set_monitor(rule_for(m))
@@ -156,10 +182,18 @@ local function lid_sync(closed, loading)
     end
 end
 
+if hl.timer then
+    settle = hl.timer(function()
+        settle:set_enabled(false)
+        pcall(lid_sync, nil, false, true)
+    end, { timeout = SETTLE_MS, type = "repeat" })
+    settle:set_enabled(false)
+end
+
 -- locked: the lid works the same on the lock screen.
 hl.bind("switch:on:Lid Switch",  function() lid_sync(true) end,  { locked = true })
 hl.bind("switch:off:Lid Switch", function() lid_sync(false) end, { locked = true })
 hl.on("monitor.added",   function() lid_sync() end)
 hl.on("monitor.removed", function() lid_sync() end)
-hl.on("hyprland.start",  function() lid_sync() end)
+hl.on("hyprland.start",  function() lid_sync(nil, true) end)
 lid_sync(nil, true)
