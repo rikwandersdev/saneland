@@ -89,6 +89,23 @@
       (battery-popup-profile-button :profile "performance"
                                     :current {battery-info.profile} :label "Performance"))))
 
+;; Charge-limit row: stop charging at the limit (80%) to spare the battery
+;; on a laptop that mostly runs plugged in. Same row/check styling as the
+;; Options pref-toggles, but it drives bin/charge-limit instead of a UI pref,
+;; and sits by the power profile because it changes the machine, not the
+;; bar. Hidden when no backend is available (see charge-limit).
+(defwidget battery-popup-charge-limit []
+  (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
+            :visible {charge-limit.available}
+            :tooltip "Stop charging at ${charge-limit.limit}% — keeps a battery that's mostly plugged in from wearing out. Turn off before a trip for a full charge."
+            :onclick "~/.local/bin/charge-limit set ${charge-limit.enabled ? 'off' : 'on'} &"
+    (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
+      (checkbox :class "pref-check"
+                :checked {charge-limit.enabled}
+                :onchecked "~/.local/bin/charge-limit set on &"
+                :onunchecked "~/.local/bin/charge-limit set off &")
+      (label :xalign 0 :hexpand true :text "Limit charge to ${charge-limit.limit}%"))))
+
 (defwidget battery-popup-theme []
   (box :class "theme-section" :orientation "v" :space-evenly false :spacing 4
     (label :class "popup-title" :xalign 0 :text "Theme")
@@ -143,7 +160,12 @@
 (defwidget battery-popup-content []
   (box :class "battery-popup" :orientation "v" :space-evenly false :spacing 18
     (battery-popup-status)
-    (battery-popup-profile)
+    ;; Hidden when both rows are: an empty box would still take the
+    ;; popup's 18px spacing and leave a gap above Options.
+    (box :orientation "v" :space-evenly false :spacing 6
+         :visible {battery-info.profile_available || charge-limit.available}
+      (battery-popup-profile)
+      (battery-popup-charge-limit))
     (options-section :expanded battery-options-expanded :var "battery-options-expanded"
       (pref-toggle :name "battery-show-percent" :value battery-show-percent
                    :label "Show battery percentage on bar"))

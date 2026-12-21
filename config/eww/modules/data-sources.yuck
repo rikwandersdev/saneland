@@ -131,6 +131,15 @@
   :initial '{"state":"unknown","percent":100,"time":"","time_label":"","rate":"0.0 W","cycles":"—","health":null,"profile":"","profile_available":false}'
   "~/.config/eww/scripts/battery-state.sh")
 
+;; Battery charge limit (bin/charge-limit): whether a backend exists, which
+;; one, and whether the limit is on. Seeded once at startup — `charge-limit
+;; set` pushes every change with `eww update`, so there's nothing to poll
+;; (and the framework backend reads the EC through sudo, which logs each
+;; call: polling it would flood the journal).
+(deflisten charge-limit
+  :initial '{"available":false,"backend":"none","enabled":false,"limit":80}'
+  "~/.local/bin/charge-limit listen")
+
 ;; Backlight percentage — polled every 2s via brightnessctl.
 (defpoll brightness :interval "2s"
   :initial "0"

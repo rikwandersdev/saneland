@@ -35,7 +35,8 @@ hyprexpo.
 - **Per-workspace taskbar** driven by a small window-order daemon, so window
   order is stable (not reshuffled on focus).
 - **Systray with popups** for audio, network (wifi list + connect), bluetooth
-  (paired devices, connect/disconnect), battery (health, profile) and a
+  (paired devices, connect/disconnect), battery (health, profile, charge
+  limit) and a
   clock/calendar — each opens on a single click and switches cleanly to
   another popup on the next click.
 - **Start menu** popup with pinned apps + a rofi "all apps" fallback, and
@@ -80,6 +81,8 @@ greeter/         # → /etc/greetd  (OPTIONAL, needs root): the login screen
 local/           # your whole-file overrides, git-ignored (see docs/CUSTOMIZING.md)
 wallpapers/      # image pools dark/ dusk/ dawn/ light/ — your own, or run wallpaper-fetch
 deps/            # per-distro package maps for deps.sh
+sudoers/         # OPTIONAL, needs root: the narrow rule for the charge limit on older Frameworks
+udev/            # OPTIONAL, needs root: DDC/CI access for noticing a monitor switched off
 docs/            # ARCHITECTURE.md (design notes & gotchas), CUSTOMIZING.md
 deps.sh          # installs the dependencies for your distro
 install.sh       # symlinks everything into place (backs up what's there)
@@ -116,6 +119,9 @@ binding/autostart if missing):
 - `hyprsunset` — night-light color temperature (autostarted)
 - `hyprshot` + `satty` — screenshot capture & annotation (Print-key binds)
 - `imagemagick` — only for `wallpaper-fetch`, which measures candidate images
+- `framework-system` (`framework_tool`) — only for the battery popup's charge
+  limit on Framework laptops whose EC lacks the kernel's charge control (see
+  [Battery charge limit](#battery-charge-limit))
 
 ### Distro support
 
@@ -179,6 +185,33 @@ Then:
 4. Log into the **Hyprland (uwsm-managed)** session (the uwsm wrapper is what
    activates `graphical-session.target`, which the desktop portals gate on),
    or in a running session: `hyprctl reload && eww reload`.
+
+## Battery charge limit
+
+The battery popup has a **Limit charge to 80%** toggle: charging stops at
+the limit, which spares a battery on a laptop that mostly runs plugged in.
+Turn it off before a trip for a full charge. It's driven by
+`bin/charge-limit`, which picks the first backend that works:
+
+- **UPower** — on laptops whose kernel driver exposes a charge threshold
+  (ThinkPad, Dell, ASUS, newer Framework boards, …). Nothing to install; the
+  threshold is the one UPower/the kernel define, so the label may show
+  another number than 80.
+- **framework_tool** — Framework laptops whose EC lacks the kernel's charge
+  control (e.g. the 11th gen). Needs `framework-system` and root, so it runs
+  through `sudo -n` and only works once you install the narrow rule that
+  allows exactly reading the limit and setting 80% or 100%:
+
+  ```bash
+  sudo visudo -cf sudoers/saneland-charge-limit && \
+  sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
+  ```
+
+  The choice is re-applied at login in case the EC forgot it. A limit set
+  in the BIOS works too, but needs a reboot to change.
+
+With neither available the toggle stays hidden. `charge-limit status`
+shows what it found.
 
 ## Login screen (optional)
 

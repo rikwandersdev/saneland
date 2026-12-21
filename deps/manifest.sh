@@ -21,7 +21,7 @@ CORE_DEPS=(
 OPTIONAL_DEPS=(
   lock-hyprlock idle-hypridle nightlight-hyprsunset
   screenshot-hyprshot annotate-satty
-  cli-imagemagick
+  cli-imagemagick power-framework
   greeter-greetd greeter-regreet greeter-hyprpaper
 )
 
@@ -56,6 +56,7 @@ declare -A DEP_DESC=(
   [screenshot-hyprshot]="hyprshot screenshots"
   [annotate-satty]="satty screenshot annotation"
   [cli-imagemagick]="ImageMagick (only for wallpaper-fetch, which measures candidate images)"
+  [power-framework]="framework_tool (only for the battery charge limit on Framework laptops without kernel charge control)"
   [greeter-greetd]="greetd login daemon (only for greeter/install.sh)"
   [greeter-regreet]="ReGreet login UI (only for greeter/install.sh)"
   [greeter-hyprpaper]="hyprpaper — paints the login screen's one static image (only for greeter/install.sh)"

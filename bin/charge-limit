@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+#
+# Battery charge limit: stop charging at LIMIT% so a laptop that lives on
+# its charger doesn't sit at 100% (the main thing that wears a lithium
+# battery out, after heat).
+#
+# Two backends, tried in order:
+#
+#   upower     The standard route. When the kernel exposes
+#              charge_control_*_threshold for the battery (ThinkPad, Dell,
+#              ASUS, newer Framework boards, ...), UPower offers
+#              EnableChargeThreshold over D-Bus, guarded by polkit, and
+#              remembers the choice itself. The thresholds are UPower's
+#              (from its hwdb / the kernel), not LIMIT.
+#   framework  Framework laptops whose EC doesn't do the kernel's charge
+#              control (e.g. the 11th gen): framework_tool --charge-limit,
+#              which needs root. It runs through `sudo -n` and only works
+#              once the narrow rule in sudoers/saneland-charge-limit is
+#              installed (exactly LIMIT and 100, plus reading it back).
+#
+# Neither available → status reports available:false and the battery popup
+# hides its toggle.
+#
+# Usage:
+#   charge-limit status     print state as one JSON line
+#   charge-limit listen     print state once, then block (an eww deflisten
+#                           seed; `set` pushes later changes with eww update)
+#   charge-limit set on|off enable / disable the limit
+#   charge-limit apply      re-apply the saved choice (framework backend;
+#                           run at login in case the EC forgot it)
+
+set -uo pipefail
+
+LIMIT=80
+FT=/usr/bin/framework_tool
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/saneland"
+pref_file="$state_dir/charge-limit"     # last choice: on|off (framework backend)
+run_dir="${XDG_RUNTIME_DIR:-/tmp}/saneland"
+backend_cache="$run_dir/charge-limit.backend"   # "<sudoers.d mtime> <backend>"
+status_cache="$run_dir/charge-limit.status"     # last status JSON
+
+upower_bat() {
+    command -v upower >/dev/null || return 1
+    upower -e 2>/dev/null | grep -m1 '/battery_BAT'
+}
+
+upower_prop() {   # upower_prop <path> <Property> → value (b/u stripped)
+    busctl get-property org.freedesktop.UPower "$1" \
+        org.freedesktop.UPower.Device "$2" 2>/dev/null | awk '{print $2}'
+}
+
+# The backend can't change within a session except by installing (or
+# removing) the sudoers rule, so it's detected once and cached, keyed on
+# /etc/sudoers.d's mtime. That matters because eww restarts `listen` every
+# time the popup opens, and every `sudo -n -l` that's refused is logged to
+# the system journal ("a password is required").
+backend() {
+    local key cached
+    key=$(stat -c %Y /etc/sudoers.d 2>/dev/null || echo 0)
+    if [[ -r $backend_cache ]] && read -r cached_key cached < "$backend_cache" \
+        && [[ $cached_key == "$key" && -n $cached ]]; then
+        echo "$cached"; return
+    fi
+    cached=$(detect_backend)
+    mkdir -p "$run_dir" && printf '%s %s\n' "$key" "$cached" > "$backend_cache"
+    echo "$cached"
+}
+
+detect_backend() {
+    local bat
+    if bat=$(upower_bat) && [[ $(upower_prop "$bat" ChargeThresholdSupported) == true ]]; then
+        echo upower; return
+    fi
+    # `sudo -n -l <cmd>` asks "may I run this without a password?" without
+    # running it, so a missing rule never prompts or fails noisily.
+    if [[ -x $FT ]] && sudo -n -l "$FT" --charge-limit "$LIMIT" >/dev/null 2>&1; then
+        echo framework; return
+    fi
+    echo none
+}
+
+# framework_tool prints the EC's window as e.g. "Minimum 0%, Maximum 80%".
+framework_read() {
+    sudo -n "$FT" --charge-limit 2>/dev/null \
+        | grep -oiE 'max[a-z]*[^0-9]*[0-9]+' | grep -oE '[0-9]+$' | tail -1
+}
+
+status() {
+    local b bat enabled=false limit=$LIMIT
+    b=$(backend)
+    case $b in
+        upower)
+            bat=$(upower_bat)
+            enabled=$(upower_prop "$bat" ChargeThresholdEnabled)
+            limit=$(upower_prop "$bat" ChargeEndThreshold)
+            ;;
+        framework)
+            local max; max=$(framework_read)
+            [[ -n $max && $max -lt 100 ]] && enabled=true
+            [[ -n $max && $max -lt 100 ]] && limit=$max
+            ;;
+    esac
+    [[ $enabled == true ]] || enabled=false
+    [[ $limit =~ ^[0-9]+$ && $limit -gt 0 ]] || limit=$LIMIT
+    local json
+    json=$(printf '{"available":%s,"backend":"%s","enabled":%s,"limit":%s}' \
+        "$([[ $b == none ]] && echo false || echo true)" "$b" "$enabled" "$limit")
+    mkdir -p "$run_dir" && printf '%s\n' "$json" > "$status_cache"
+    echo "$json"
+}
+
+# eww starts `listen` each time the popup opens: show the last known state
+# at once (no toggle popping in a moment late), then the fresh one if it
+# differs (the EC read through sudo takes a moment).
+listen() {
+    local last="" fresh
+    [[ -r $status_cache ]] && last=$(<"$status_cache") && echo "$last"
+    fresh=$(status)
+    [[ $fresh == "$last" ]] || echo "$fresh"
+    exec sleep infinity
+}
+
+push() {   # refresh the bar right away instead of waiting for anything
+    command -v eww >/dev/null && eww ping >/dev/null 2>&1 \
+        && eww update "charge-limit=$(status)" >/dev/null 2>&1
+    return 0
+}
+
+set_limit() {   # set_limit on|off
+    local want=$1 b bat ok=0
+    b=$(backend)
+    case $b in
+        upower)
+            bat=$(upower_bat)
+            busctl call org.freedesktop.UPower "$bat" org.freedesktop.UPower.Device \
+                EnableChargeThreshold b "$([[ $want == on ]] && echo true || echo false)" \
+                >/dev/null 2>&1 || ok=1
+            ;;
+        framework)
+            sudo -n "$FT" --charge-limit "$([[ $want == on ]] && echo "$LIMIT" || echo 100)" \
+                >/dev/null 2>&1 || ok=1
+            ;;
+        none) ok=1 ;;
+    esac
+    if [[ $ok == 0 ]]; then
+        mkdir -p "$state_dir" && printf '%s\n' "$want" > "$pref_file"
+    else
+        command -v notify-send >/dev/null && notify-send -a saneland \
+            "Couldn't change the charge limit" \
+            "Backend: $b. Run 'charge-limit status' in a terminal for details."
+    fi
+    push
+    return $ok
+}
+
+case ${1:-status} in
+    status) status ;;
+    listen) listen ;;
+    set)
+        [[ ${2:-} == on || ${2:-} == off ]] || { echo "usage: charge-limit set on|off" >&2; exit 2; }
+        set_limit "$2" ;;
+    apply)
+        [[ -r $pref_file && $(backend) == framework ]] || exit 0
+        set_limit "$(<"$pref_file")" ;;
+    *) sed -n '3,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac

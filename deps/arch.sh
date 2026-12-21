@@ -41,6 +41,7 @@ declare -A PKG=(
   [screenshot-hyprshot]="hyprshot"
   [annotate-satty]="satty"
   [cli-imagemagick]="imagemagick"
+  [power-framework]="framework-system"
   [greeter-greetd]="greetd"
   [greeter-regreet]="greetd-regreet"
   [greeter-hyprpaper]="hyprpaper"

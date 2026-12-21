@@ -1,0 +1,13 @@
+# saneland: let the battery popup set the charge limit on Framework laptops
+# whose EC has no kernel charge-control interface (bin/charge-limit, the
+# "framework" backend). Exactly these three commands, no others: read the
+# limit, set it to 80%, set it back to 100%. Members of wheel only.
+#
+# Install (visudo checks the syntax before anything goes live):
+#   sudo visudo -cf sudoers/saneland-charge-limit && \
+#   sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
+#
+# Changing LIMIT in bin/charge-limit? Change the 80 here to match.
+%wheel ALL=(root) NOPASSWD: /usr/bin/framework_tool --charge-limit, \
+                            /usr/bin/framework_tool --charge-limit 80, \
+                            /usr/bin/framework_tool --charge-limit 100

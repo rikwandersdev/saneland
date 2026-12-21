@@ -45,6 +45,7 @@ hl.on("hyprland.start", function()
     -- is exactly one starter, and it is systemd:
     --     systemctl --user enable swaync.service
     hl.exec_cmd(bin .. "hypr-battery-monitor")          -- notify (swaync) on low battery (20% / 10%)
+    hl.exec_cmd(bin .. "charge-limit apply")            -- re-apply the battery charge limit (Framework EC may forget it)
     hl.exec_cmd("hyprsunset -t 4500")
     hl.exec_cmd(bin .. "hypr-raise-focused")            -- raise focused window to top of floating z-order
     hl.exec_cmd(bin .. "hypr-max-on-open")              -- resize new non-dialog windows to work area

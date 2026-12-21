@@ -63,6 +63,13 @@
 .battery-popup-charge.warning  progressbar trough progress { background-color: $warning; }
 .battery-popup-charge.critical progressbar trough progress { background-color: $critical; }
 
+// The charge-limit row reuses the Options pref-row look but stands alone
+// (no rounded container around it), so its hover band is a full pill
+// rather than pref-row's bottom-only rounding.
+.charge-limit-row:hover > .pref-row-inner {
+    border-radius: $radius-control;
+}
+
 .battery-popup-time {
     color: $fg-dim;
 }

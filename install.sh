@@ -151,6 +151,10 @@ Done. Next steps:
      (it then stops counting as a screen) by giving yourself DDC/CI access:
        sudo install -m 644 udev/60-saneland-ddc.rules /etc/udev/rules.d/
        sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=i2c-dev
+     Optional, Framework laptops without kernel charge control only: let the
+     battery popup set the charge limit (exactly 80% / 100%, nothing else):
+       sudo visudo -cf sudoers/saneland-charge-limit && \
+       sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
   3. Set your monitors / app choices in ~/.config/hypr/local.lua
      (seeded above from local.lua.example — the base config stays generic).
   4. Drop wallpapers into wallpapers/{dark,dusk,dawn,light}/, or run
