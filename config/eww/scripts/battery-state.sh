@@ -11,6 +11,7 @@ false and the popup hides its profile section.
 """
 import glob
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -85,6 +86,71 @@ def sysfs_percent():
     return 0
 
 
+FRAMEWORK_TOOL = "/usr/bin/framework_tool"
+SUDOERS_DIR = os.environ.get("SANELAND_SUDOERS_DIR", "/etc/sudoers.d")
+CYCLES_CACHE = os.path.join(
+    os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "saneland", "battery-cycles"
+)
+
+
+def ec_cycles():
+    """The battery's own cycle count from the Framework EC, or None.
+
+    Needs the passwordless rule in sudoers/saneland-charge-limit; without it
+    `sudo -n` fails straight away instead of prompting.
+    """
+    if not os.access(FRAMEWORK_TOOL, os.X_OK):
+        return None
+    try:
+        out = subprocess.run(
+            ["sudo", "-n", FRAMEWORK_TOOL, "--power", "-vv"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout
+    except Exception:
+        return None
+    m = re.search(r"Cycle Count:\s+(\d+)", out)
+    return int(m.group(1)) if m else None
+
+
+def true_cycles(kernel):
+    """Correct the kernel's cycle count, which wraps at 256 on Framework
+    laptops (the EC's ACPI interface only has a byte for it): 2131 real
+    cycles show up as 83.
+
+    The EC is read once per boot and cached in $XDG_RUNTIME_DIR together
+    with the kernel's count at that moment. After that the real count is
+    the cached one plus however far the kernel's count has moved on, mod
+    256, so sudo isn't run every 5 seconds (each sudo call is logged). A
+    failed read is cached too, as -1, so a machine without the rule or
+    without framework_tool tries once and then shows the kernel's count,
+    until /etc/sudoers.d changes (the rule just got installed).
+    """
+    try:
+        stamp = int(os.stat(SUDOERS_DIR).st_mtime)
+    except OSError:
+        stamp = 0
+    try:
+        with open(CYCLES_CACHE) as f:
+            k0, t0, s0 = (int(x) for x in f.read().split())
+        if t0 < 0 and s0 != stamp:
+            raise ValueError("sudoers changed since the failed read: retry")
+    except (OSError, ValueError):
+        t0 = ec_cycles()
+        k0 = kernel
+        t0 = -1 if t0 is None else t0
+        try:
+            os.makedirs(os.path.dirname(CYCLES_CACHE), exist_ok=True)
+            with open(CYCLES_CACHE, "w") as f:
+                f.write(f"{k0} {t0} {stamp}\n")
+        except OSError:
+            pass
+    if t0 < 0 or t0 % 256 != k0 % 256:
+        # No EC count, or it doesn't line up with the kernel's (a battery
+        # swapped without a reboot): show what the kernel says.
+        return kernel
+    return t0 + (kernel - k0) % 256
+
+
 def emit():
     info = upower_info()
     state = info.get("state", "unknown")
@@ -96,6 +162,8 @@ def emit():
     except (ValueError, IndexError):
         rate = rate_raw
     cycles = info.get("charge-cycles", "—")
+    if cycles.isdigit():
+        cycles = str(true_cycles(int(cycles)))
     try:
         health = round(float(info.get("capacity", "0").rstrip("%")), 1)
     except ValueError:

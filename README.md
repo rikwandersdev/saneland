@@ -85,7 +85,7 @@ greeter/         # → /etc/greetd  (OPTIONAL, needs root): the login screen
 local/           # your whole-file overrides, git-ignored (see docs/CUSTOMIZING.md)
 wallpapers/      # image pools dark/ dusk/ dawn/ light/ — your own, or run wallpaper-fetch
 deps/            # per-distro package maps for deps.sh
-sudoers/         # OPTIONAL, needs root: the narrow rule for the charge limit on older Frameworks
+sudoers/         # OPTIONAL, needs root: the narrow rule for the charge limit and cycle count on older Frameworks
 udev/            # OPTIONAL, needs root: DDC/CI access for noticing a monitor switched off
 docs/            # ARCHITECTURE.md (design notes & gotchas), CUSTOMIZING.md
 deps.sh          # installs the dependencies for your distro
@@ -213,6 +213,10 @@ Turn it off before a trip for a full charge. It's driven by
 
   The choice is re-applied at login in case the EC forgot it. A limit set
   in the BIOS works too, but needs a reboot to change.
+
+  The same rule also allows `framework_tool --power -vv`, which the popup
+  reads once per boot for the battery's real cycle count: the kernel's
+  count wraps at 256 on these boards, so 2131 cycles would show as 83.
 
 With neither available the toggle stays hidden. `charge-limit status`
 shows what it found.

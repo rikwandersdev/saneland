@@ -152,7 +152,8 @@ Done. Next steps:
        sudo install -m 644 udev/60-saneland-ddc.rules /etc/udev/rules.d/
        sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=i2c-dev
      Optional, Framework laptops without kernel charge control only: let the
-     battery popup set the charge limit (exactly 80% / 100%, nothing else):
+     battery popup set the charge limit (exactly 80% / 100%) and show the real
+     battery cycle count (the kernel's wraps at 256):
        sudo visudo -cf sudoers/saneland-charge-limit && \
        sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
   3. Set your monitors / app choices in ~/.config/hypr/local.lua
