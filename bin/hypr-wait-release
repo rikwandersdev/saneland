@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Wait for the left mouse button to be let go, then touch FLAG and exit.
+
+Usage: hypr-wait-release FLAG
+
+For config/hypr/lua/drag-restore.lua. A drag by a hyprbars title bar keeps
+the button release from Hyprland's binds, and Hyprland emits nothing when it
+happens, so the release is read here straight from the kernel: the evdev
+devices that have a left button (mice, touchpads, trackpoints). Needs the
+`input` group. Only the left button's release is looked at, and the helper
+lives for one release or TIMEOUT seconds, whichever comes first.
+
+A touchpad tap-and-drag ends without any button event on the device (libinput
+makes that click up); for that the Lua side's own fallback still applies.
+"""
+
+import os
+import select
+import struct
+import sys
+import time
+
+EV_KEY = 0x01
+BTN_LEFT = 0x110
+TIMEOUT = 30
+EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit
+
+
+def has_left_button(name):
+    try:
+        with open(f"/sys/class/input/{name}/device/capabilities/key") as f:
+            words = f.read().split()
+    except OSError:
+        return False
+    # Most significant word first, each one `long` wide.
+    bits = 0
+    for w in words:
+        bits = (bits << 64) | int(w, 16)
+    return bool(bits >> BTN_LEFT & 1)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    flag = sys.argv[1]
+
+    fds = []
+    for name in os.listdir("/dev/input"):
+        if name.startswith("event") and has_left_button(name):
+            try:
+                fds.append(os.open(f"/dev/input/{name}", os.O_RDONLY | os.O_NONBLOCK))
+            except OSError:
+                pass
+    if not fds:
+        return
+
+    deadline = time.monotonic() + TIMEOUT
+    while (left := deadline - time.monotonic()) > 0:
+        ready, _, _ = select.select(fds, [], [], left)
+        for fd in ready:
+            try:
+                data = os.read(fd, EVENT.size * 64)
+            except BlockingIOError:
+                continue
+            for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, typ, code, value = EVENT.unpack_from(data, off)
+                if typ == EV_KEY and code == BTN_LEFT and value == 0:
+                    open(flag, "w").close()
+                    return
+
+
+if __name__ == "__main__":
+    main()

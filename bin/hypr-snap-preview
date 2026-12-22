@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#
+# Show or hide the drop-zone ghost while a window is dragged (eww's
+# snap-preview window; config/hypr/lua/drag-restore.lua drives it).
+#
+# Usage: hypr-snap-preview
+#
+# It takes no arguments: the Lua side writes what it wants shown into
+# $XDG_RUNTIME_DIR/hypr-snap-preview — `MONITOR X Y W H` (X/Y relative to that
+# monitor's work area) or `hide` — and then runs this. Several can be started
+# while one is still busy with eww (a fast drag crosses zones quicker than eww
+# opens a window), so they queue on a lock, and whichever holds it applies the
+# LATEST wish and loops until nothing newer has arrived. Out-of-order eww
+# calls can't leave a stale ghost on screen that way.
+
+set -uo pipefail
+
+want_file=${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr-snap-preview
+done_file=$want_file.applied
+scripts=$HOME/.config/eww/scripts
+
+exec 9>"$want_file.lock"
+flock 9
+
+applied=$(cat "$done_file" 2>/dev/null)
+while want=$(cat "$want_file" 2>/dev/null); [[ $want != "$applied" ]]; do
+    eww close snap-preview >/dev/null 2>&1
+    if [[ $want != hide && -n $want ]]; then
+        read -r mon x y w h <<<"$want"
+        # eww's --screen is GDK's index, not Hyprland's id — see screen-order.sh.
+        screen=$("$scripts/screen-order.sh" | grep -nxF -- "$mon" | cut -d: -f1)
+        if [[ -n $screen ]]; then
+            eww --no-daemonize open snap-preview --screen $(( screen - 1 )) \
+                --pos "${x}x${y}" --size "${w}x${h}" >/dev/null 2>&1
+        fi
+    fi
+    applied=$want
+    printf '%s' "$applied" > "$done_file"
+done

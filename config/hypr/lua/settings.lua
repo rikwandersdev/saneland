@@ -186,6 +186,12 @@ hl.config({
         -- on a layer surface, not a keybind, so it never went through this timer
         -- and keeps its own debounce in eww/scripts/hypr-scroll.sh.
         scroll_event_delay = 0,
+
+        -- A press only becomes a window drag once the pointer has moved this
+        -- far. The default 0 lets a click with a pixel of touchpad jitter
+        -- nudge a maximized window — which drag-restore.lua would then take
+        -- for a drag and un-maximize.
+        drag_threshold = 8,
     },
 
     master = {

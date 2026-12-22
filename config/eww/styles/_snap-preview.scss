@@ -1,0 +1,10 @@
+// The drop-zone ghost (snap-preview in windows.yuck): a faint wash with a
+// clear edge, in the neutral UI tint, inset a little so it reads as "here"
+// rather than as another window. gtk-layer-shell won't paint the window
+// itself, so it is all on the box.
+.snap-preview {
+    margin: 6px;
+    border-radius: 10px;
+    background-color: rgba($neutral, 0.14);
+    border: 2px solid rgba($neutral, 0.55);
+}

@@ -9,7 +9,7 @@ that cost real debugging time.
   modules share (paths, the `v` variables table, the tag keys, the recorded
   monitor rules) and runs them in order from **`config/hypr/lua/`**:
   `settings` → `autostart` → `rules` → `new-windows` → *(your `local.lua`)* →
-  `lid` → `screen-power` → `keep-view` → `binds` → `plugins`. Each module is run through `pcall`, and errors
+  `lid` → `screen-power` → `keep-view` → `binds` → `drag-restore` → `plugins`. Each module is run through `pcall`, and errors
   are raised together at the end, so a typo in one file reaches the
   config-error banner without costing you the keybinds in another. A module
   missing from `~/.config/hypr/lua/` (a per-file overlay install that hasn't
@@ -843,6 +843,35 @@ which keeps nothing, so a missed "run hyprpm update" would otherwise be gone. Pl
 only exist once the plugin is loaded, so `hyprland.lua` applies them behind an
 `hl.get_loaded_plugins()` check — skipped on the first pass, applied when the
 plugin load re-runs the config. Button glyphs need JetBrainsMono Nerd Font.
+
+## Dragging windows: restore and drop zones
+
+`config/hypr/lua/drag-restore.lua` gives window drags the GNOME/Windows
+behaviour: dragging a maximized or snapped window takes it back to its earlier
+size under the cursor, and dropping a window at a screen edge snaps it (top =
+maximize, sides = halves, corners = quarters), with an eww ghost
+(`snap-preview`, opened by `bin/hypr-snap-preview`) showing where it will land.
+Edges where two screens meet count too, with a wider strip, since the pointer
+doesn't stop there.
+
+Hyprland does this natively only for its own maximize and for tiled windows;
+here maximize and snap are geometries on floating windows, so it is rebuilt.
+0.57 gives Lua no mouse events, so:
+
+- **App titlebars and mod+drag** go through non-consuming `ignore_mods` binds on
+  `mouse:272` press and release, plus a timer in between that spots which
+  window under the cursor starts moving.
+- **The hyprbars bar** swallows both the press and the release, so those binds
+  never fire. A press on the bar does re-focus its window (`window.active`,
+  even when already focused), which starts the watch; the release is read from
+  the kernel by `bin/hypr-wait-release`, which needs the user in the **`input`
+  group**. Without it (or for a touchpad tap-and-drag, which has no button
+  event), the release is inferred once the cursor moves without the window, so
+  the drop lands a moment late.
+
+Snapping now remembers the free size it came from (`hypr_save_unmax_if_free`),
+so a snapped window has something to go back to. `binds:drag_threshold = 8`
+keeps a jittery click from counting as a drag.
 
 ## Workspace overview (hyprexpo)
 

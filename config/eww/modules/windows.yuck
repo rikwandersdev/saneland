@@ -138,3 +138,17 @@
   :stacking "overlay"
   :focusable false
   (clock-popup-content))
+
+;; Where a dragged window will land if you let go now: a ghost of the half,
+;; quarter or maximized rectangle, shown while the cursor is in a drop zone
+;; (config/hypr/lua/drag-restore.lua). Opened by bin/hypr-snap-preview with
+;; --pos/--size overriding this geometry, so the size here is only a default.
+;; Anchored top left, so --pos is relative to the work area.
+(defwindow snap-preview
+  :monitor 0
+  :geometry (geometry :x "0px" :y "0px"
+                      :width "100px" :height "100px"
+                      :anchor "top left")
+  :stacking "overlay"
+  :focusable false
+  (box :class "snap-preview"))

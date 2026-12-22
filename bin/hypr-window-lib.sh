@@ -423,6 +423,23 @@ hypr_save_unmax() {
     printf '%s\t%s\t%s\t%s\t%s\n' "$@" >> "$HYPR_PREV_SIZE_FILE"
 }
 
+# hypr_save_unmax_if_free ADDR — hypr_save_unmax ADDR's CURRENT geometry, but
+# only when it is a free float: not maximized, snapped or a column. Called
+# before a snap, so a snapped window can be taken back down to its free size
+# (drag-restore.lua) the way a maximized one can. Already maximized or snapped,
+# the free size saved on the way in is still the one to keep.
+hypr_save_unmax_if_free() {
+    local x y w h
+    read -r x y w h < <(hypr_client "$1" \
+        | jq -r '"\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"') || return 0
+    [[ -n ${h:-} ]] || return 0
+    hypr_work_area_for "$1" || return 0
+    hypr_fills_work_area "$w" "$h" && return 0
+    hypr_snap_axes "$w" "$h" && return 0
+    hypr_is_column "$w" "$h" $(( x - WORK_X + w / 2 )) && return 0
+    hypr_save_unmax "$1" "$x" "$y" "$w" "$h"
+}
+
 # hypr_peek_unmax ADDR — print ADDR's remembered `X Y W H`. Returns 1 if nothing
 # was remembered (a window maximized as it opened).
 hypr_peek_unmax() {

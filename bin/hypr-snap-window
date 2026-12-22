@@ -57,4 +57,5 @@ fi
 #
 # Snaps within the window's OWN monitor, not the focused one — with a second
 # output those differ whenever the cursor is elsewhere (see hypr_work_area).
+hypr_save_unmax_if_free "$target"
 hypr_set_snap "$target" "$horiz" "$vert"

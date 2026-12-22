@@ -148,6 +148,7 @@ local function work_area(m)
         h = math.floor(m.height / m.scale + 0.5) - t - b,
     }
 end
+ctx.work_area = work_area   -- drag-restore.lua measures with it too
 
 -- Just enough JSON for the geometry files: objects, arrays, strings without
 -- \u escapes, numbers, true/false/null.

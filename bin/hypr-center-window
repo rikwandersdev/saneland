@@ -32,6 +32,7 @@ target=$(hypr_active_addr) || exit 0
 hypr_work_area_for "$target" || exit 1
 
 if [[ $pct == tall ]]; then
+    hypr_save_unmax_if_free "$target"
     hypr_set_column "$target" $(( WORK_W * 60 / 100 ))
     exit
 fi
