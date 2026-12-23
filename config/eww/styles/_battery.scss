@@ -12,7 +12,7 @@
     font-size: 22px;
     font-weight: bold;
 }
-.battery-popup-percent.high     { color: $high; }
+.battery-popup-percent.charging { color: $high; }
 .battery-popup-percent.low      { color: $low; }
 .battery-popup-percent.warning  { color: $warning; }
 .battery-popup-percent.critical { color: $critical; }
@@ -39,7 +39,7 @@
     font-size: 20px;
     min-width: 28px;
 }
-.battery-popup-icon.high     { color: $high; }
+.battery-popup-icon.charging { color: $high; }
 .battery-popup-icon.low      { color: $low; }
 .battery-popup-icon.warning  { color: $warning; }
 .battery-popup-icon.critical { color: $critical; }
@@ -58,7 +58,7 @@
     border-radius: $radius-control;
     min-height: 6px;
 }
-.battery-popup-charge.high     progressbar trough progress { background-color: $high; }
+.battery-popup-charge.charging progressbar trough progress { background-color: $high; }
 .battery-popup-charge.low      progressbar trough progress { background-color: $low; }
 .battery-popup-charge.warning  progressbar trough progress { background-color: $warning; }
 .battery-popup-charge.critical progressbar trough progress { background-color: $critical; }

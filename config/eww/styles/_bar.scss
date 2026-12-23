@@ -226,8 +226,8 @@
     @include cell-active;
 }
 
-// Settled "connected" state uses the same $high green as the >80%-
-// charged battery — green = "all good", saves the accent orange for
+// Settled "connected" state uses the same $high green as the charging
+// battery — green = "all good", saves the accent orange for
 // in-progress / transitional UI. Transitioning stays orange.
 .bluetooth.off           { color: $fg-dim; }
 .bluetooth.connected     { color: $high; }
@@ -260,10 +260,10 @@
 // (`:height 240`). Tried both `max-height` and `min/max-content-height`
 // in CSS — grass (eww 0.5's SCSS compiler) rejects them and refuses
 // to load the entire stylesheet, leaving every widget unstyled.
-.battery.high      { color: $high; }
-.battery.low       { color: $low; }
-.battery.warning   { color: $warning; }
-.battery.critical  { color: $critical; }
+.battery.charging { color: $high; }
+.battery.low      { color: $low; }
+.battery.warning  { color: $warning; }
+.battery.critical { color: $critical; }
 .audio.muted       { color: $fg-dim; }
 
 // Rotated FA battery glyph sits visually too high in the line box, and
