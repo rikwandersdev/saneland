@@ -207,15 +207,23 @@ Turn it off before a trip for a full charge. It's driven by
 - **framework_tool** — Framework laptops whose EC lacks the kernel's charge
   control (e.g. the 11th gen). Needs `framework-system` and root, so it runs
   through `sudo -n` and only works once you install the narrow rule that
-  allows exactly reading the limit and setting 80% or 100%:
+  allows exactly reading the limit and setting it to 60, 70, 80, 90 or
+  100%:
 
   ```bash
   sudo visudo -cf sudoers/saneland-charge-limit && \
   sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
   ```
 
-  The choice is re-applied at login in case the EC forgot it. A limit set
-  in the BIOS works too, but needs a reboot to change.
+  With this backend you can also pick the limit: while it's on, the popup
+  shows **60% · 70% · 80% · 90%** under the toggle. Lower spares the battery
+  a little more if the laptop is nearly always plugged in, but leaves less
+  to run on once it's unplugged. Most of the gain is in not sitting at
+  100%, so there's nothing below 60. Set it below the current charge and
+  the Framework EC runs the laptop off the battery, still plugged in, until
+  it's down to the new limit; then it holds there. The choice is re-applied at login in
+  case the EC forgot it. A limit set in the BIOS works too, but needs a
+  reboot to change.
 
   The same rule also allows `framework_tool --power -vv`, which the popup
   reads once per boot for the battery's real cycle count: the kernel's

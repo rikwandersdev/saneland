@@ -90,22 +90,43 @@
       (battery-popup-profile-button :profile "performance"
                                     :current {battery-info.profile} :label "Performance"))))
 
-;; Charge-limit row: stop charging at the limit (80%) to spare the battery
-;; on a laptop that mostly runs plugged in. Same row/check styling as the
-;; Options pref-toggles, but it drives bin/charge-limit instead of a UI pref,
-;; and sits by the power profile because it changes the machine, not the
-;; bar. Hidden when no backend is available (see charge-limit).
+;; Charge-limit row: stop charging at the limit (80% unless changed) to
+;; spare the battery on a laptop that mostly runs plugged in. Same row/check
+;; styling as the Options pref-toggles, but it drives bin/charge-limit
+;; instead of a UI pref, and sits by the power profile because it changes
+;; the machine, not the bar. Hidden when no backend is available (see
+;; charge-limit).
 (defwidget battery-popup-charge-limit []
-  (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
-            :visible {charge-limit.available}
-            :tooltip "Stop charging at ${charge-limit.limit}% — keeps a battery that's mostly plugged in from wearing out. Turn off before a trip for a full charge."
-            :onclick "~/.local/bin/charge-limit set ${charge-limit.enabled ? 'off' : 'on'} &"
-    (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
-      (checkbox :class "pref-check"
-                :checked {charge-limit.enabled}
-                :onchecked "~/.local/bin/charge-limit set on &"
-                :onunchecked "~/.local/bin/charge-limit set off &")
-      (label :xalign 0 :hexpand true :text "Limit charge to ${charge-limit.limit}%"))))
+  ;; :visible sits on a box around the eventbox, not on the eventbox: in
+  ;; eww 0.5 an eventbox with :visible tied to the same variable as its
+  ;; children stops passing updates down after the popup is reopened.
+  (box :visible {charge-limit.available}
+    (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
+              :tooltip "Stop charging at the limit — keeps a battery that's mostly plugged in from wearing out. Turn off before a trip for a full charge."
+              :onclick "~/.local/bin/charge-limit toggle &"
+      (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
+        ;; A drawn checkbox (FontAwesome square / check-square), not eww's
+        ;; checkbox: eww 0.5's fires :onchecked every time it's created
+        ;; checked, which re-ran `charge-limit set on` each time the popup
+        ;; opened. The row's onclick does the toggling.
+        (label :class {charge-limit.enabled ? "charge-limit-check checked" : "charge-limit-check"}
+               :text {charge-limit.enabled ? "" : ""})
+        (label :xalign 0 :hexpand true :text "Limit charge to ${charge-limit.limit}%")))))
+
+;; The limit itself, while it's on and the backend can change it (the
+;; framework one; UPower's threshold is fixed). Same buttons as the power
+;; profile. Lower spares a battery that's nearly always plugged in a little
+;; more, and leaves less to run on once it's unplugged; nothing below 60.
+(defwidget battery-popup-charge-limit-preset [value]
+  (button :class {value == charge-limit.limit ? "power-profile-button active" : "power-profile-button"}
+          :onclick "~/.local/bin/charge-limit set ${value} &"
+    (label :text "${value}%")))
+
+(defwidget battery-popup-charge-limit-presets []
+  (box :class "power-profile-row charge-limit-presets" :orientation "h" :space-evenly true :spacing 6
+       :visible {charge-limit.available && (charge-limit.adjustable ?: false) && charge-limit.enabled}
+    (for value in {charge-limit.presets ?: "[]"}
+      (battery-popup-charge-limit-preset :value value))))
 
 (defwidget battery-popup-theme []
   (box :class "theme-section" :orientation "v" :space-evenly false :spacing 4
@@ -166,7 +187,8 @@
     (box :orientation "v" :space-evenly false :spacing 6
          :visible {battery-info.profile_available || charge-limit.available}
       (battery-popup-profile)
-      (battery-popup-charge-limit))
+      (battery-popup-charge-limit)
+      (battery-popup-charge-limit-presets))
     (options-section :expanded battery-options-expanded :var "battery-options-expanded"
       (pref-toggle :name "battery-show-percent" :value battery-show-percent
                    :label "Show battery percentage on bar"))

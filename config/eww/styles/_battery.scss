@@ -69,6 +69,16 @@
 .charge-limit-row:hover > .pref-row-inner {
     border-radius: $radius-control;
 }
+// The row's drawn checkbox (see battery.yuck): sized and coloured like the
+// GTK .pref-check boxes in Options.
+.charge-limit-check {
+    min-width: 16px;
+    font-size: 16px;
+    color: $fg-dim;
+}
+.charge-limit-check.checked {
+    color: $ui-select;
+}
 
 .battery-popup-time {
     color: $fg-dim;
