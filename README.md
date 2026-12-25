@@ -66,7 +66,9 @@ hyprexpo.
 - **Battery care** — low-battery alerts, a charge limit in the battery popup
   (see [Battery charge limit](#battery-charge-limit)), and a warning when a
   charger isn't keeping up (plugged in but draining or not charging) or keeps
-  cutting in and out — the early sign of a weak charger or a loose cable.
+  cutting in and out — the early sign of a weak charger or a loose cable. On
+  older Frameworks it also slows charging while the CPU runs hot, so the two
+  together don't make the laptop throttle itself.
 - **No windows lost to a hot-plug** — unplug a screen and its windows merge
   into the same-numbered desktop on the screen that's left, instead of
   stranding themselves on desktops no key can reach. Plug it back in and they
@@ -228,6 +230,17 @@ Turn it off before a trip for a full charge. It's driven by
   The same rule also allows `framework_tool --power -vv`, which the popup
   reads once per boot for the battery's real cycle count: the kernel's
   count wraps at 256 on these boards, so 2131 cycles would show as 83.
+
+  And it allows the **heat guard** (**Charge slowly when hot** under Options,
+  on by default). Charging at full speed puts about 40 W into the battery
+  and heats the same part of the case as the CPU. Under a long heavy load
+  (a virus scan, a build), the two together can trip the EC's thermal
+  throttle, which drops the CPU to 200 MHz until it cools. So while the
+  CPU package sits at 90 °C or more for 30 s and the battery is charging,
+  `hypr-battery-monitor` has the EC charge at 1 A (about 17 W). Once the CPU
+  has been at 75 °C or less for two minutes, charging goes back to full
+  speed. You get a notification when charging slows down. The CPU's own
+  heat still remains, so a heavy enough load can still trip the throttle.
 
 With neither available the toggle stays hidden. `charge-limit status`
 shows what it found.

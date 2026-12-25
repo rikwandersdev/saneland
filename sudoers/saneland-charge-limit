@@ -3,18 +3,23 @@
 # "framework" backend), and show the battery's real cycle count, which the
 # kernel wraps at 256 (config/eww/scripts/battery-state.sh). Exactly these
 # commands, no others: read the limit, set it to one of the popup's presets
-# (60/70/80/90%) or back to 100%, read the battery/charger status. Members
+# (60/70/80/90%) or back to 100%, read the battery/charger status, and slow
+# charging down while the CPU runs hot / back to full speed (the heat guard
+# in bin/hypr-battery-monitor; SLOW_MA/FULL_MA in bin/charge-limit). Members
 # of wheel only.
 #
 # Install (visudo checks the syntax before anything goes live):
 #   sudo visudo -cf sudoers/saneland-charge-limit && \
 #   sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
 #
-# Changing PRESETS in bin/charge-limit? Change the list here to match.
+# Changing PRESETS, SLOW_MA or FULL_MA in bin/charge-limit? Change the list
+# here to match.
 %wheel ALL=(root) NOPASSWD: /usr/bin/framework_tool --charge-limit, \
                             /usr/bin/framework_tool --charge-limit 60, \
                             /usr/bin/framework_tool --charge-limit 70, \
                             /usr/bin/framework_tool --charge-limit 80, \
                             /usr/bin/framework_tool --charge-limit 90, \
                             /usr/bin/framework_tool --charge-limit 100, \
-                            /usr/bin/framework_tool --power -vv
+                            /usr/bin/framework_tool --power -vv, \
+                            /usr/bin/framework_tool --charge-current-limit 1000, \
+                            /usr/bin/framework_tool --charge-current-limit 5000

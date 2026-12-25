@@ -113,6 +113,20 @@
                :text {charge-limit.enabled ? "" : ""})
         (label :xalign 0 :hexpand true :text "Limit charge to ${charge-limit.limit}%")))))
 
+;; Heat-guard row, under Options: slow charging down while the CPU runs
+;; hot (see HOT_C in bin/hypr-battery-monitor). Same drawn checkbox as the
+;; limit row. Hidden unless the sudoers rule allows it.
+(defwidget battery-popup-heat-guard []
+  (box :visible {charge-limit.heat_guard_available ?: false}
+    (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
+              :tooltip "While the CPU is hot, charge slowly: charging at full speed adds its heat to the CPU's, and together they can make the laptop throttle itself to a crawl."
+              :onclick "~/.local/bin/charge-limit heat-guard toggle &"
+      (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
+        (label :class {(charge-limit.heat_guard ?: false) ? "charge-limit-check checked" : "charge-limit-check"}
+               :text {(charge-limit.heat_guard ?: false) ? "" : ""})
+        (label :xalign 0 :hexpand true
+               :text {(charge-limit.slowed ?: false) ? "Charge slowly when hot (now slowed)" : "Charge slowly when hot"})))))
+
 ;; The limit itself, while it's on and the backend can change it (the
 ;; framework one; UPower's threshold is fixed). Same buttons as the power
 ;; profile. Lower spares a battery that's nearly always plugged in a little
@@ -191,6 +205,7 @@
       (battery-popup-charge-limit-presets))
     (options-section :expanded battery-options-expanded :var "battery-options-expanded"
       (pref-toggle :name "battery-show-percent" :value battery-show-percent
-                   :label "Show battery percentage on bar"))
+                   :label "Show battery percentage on bar")
+      (battery-popup-heat-guard))
     (battery-popup-theme)
     (battery-popup-brightness)))

@@ -33,6 +33,12 @@
 #   charge-limit toggle     on if it's off, off if it's on (the popup's row)
 #   charge-limit apply      re-apply the saved choice (framework backend;
 #                           run at login in case the EC forgot it)
+#   charge-limit heat-guard on|off|toggle
+#                           let hypr-battery-monitor slow charging while the
+#                           CPU runs hot (framework backend; on by default)
+#   charge-limit slow on|off
+#                           slow charging to SLOW_MA / back to full speed
+#                           (hypr-battery-monitor's heat guard calls this)
 
 set -uo pipefail
 
@@ -41,11 +47,22 @@ set -uo pipefail
 # The sudoers rule lists each one: change it to match.
 PRESETS=(60 70 80 90)
 DEFAULT_LIMIT=80
+# Heat guard: charging at full speed (~40 W into the battery) adds its heat
+# to a CPU that's already hot, and together they can push the EC into its
+# 200 MHz thermal throttle. While hot, the EC is told to charge at SLOW_MA
+# (about 17 W); FULL_MA lifts the cap again, above anything the battery asks
+# for (2500 mA on the 55 Wh one). The sudoers rule lists both values.
+SLOW_MA=1000
+FULL_MA=5000
 FT=/usr/bin/framework_tool
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/saneland"
 pref_file="$state_dir/charge-limit"     # last choice: "on|off <limit>" (framework backend)
+guard_file="$state_dir/heat-guard"      # "on" or "off"; missing means on
+# Set while charging is slowed. Kept across logins: the EC keeps the cap
+# until told otherwise, so the next session must still know to lift it.
+slowed_file="$state_dir/charge-slowed"
 run_dir="${XDG_RUNTIME_DIR:-/tmp}/saneland"
-backend_cache="$run_dir/charge-limit.backend"   # "<sudoers.d mtime> <backend>"
+backend_cache="$run_dir/charge-limit.backend"   # "<sudoers.d mtime> <backend> <guard yes|no>"
 status_cache="$run_dir/charge-limit.status"     # last status JSON
 
 upower_bat() {
@@ -63,16 +80,26 @@ upower_prop() {   # upower_prop <path> <Property> → value (b/u stripped)
 # /etc/sudoers.d's mtime. That matters because eww restarts `listen` every
 # time the popup opens, and every `sudo -n -l` that's refused is logged to
 # the system journal ("a password is required").
-backend() {
-    local key cached
+backend() { detect; echo "$det_backend"; }
+
+# Whether the heat guard can work here: the framework backend, and a
+# sudoers rule new enough to include the charge-current commands.
+guard_possible() { detect; [[ $det_guard == yes ]]; }
+
+det_backend="" det_guard=""
+detect() {
+    [[ -n $det_backend ]] && return
+    local key cached_key b g
     key=$(stat -c %Y /etc/sudoers.d 2>/dev/null || echo 0)
-    if [[ -r $backend_cache ]] && read -r cached_key cached < "$backend_cache" \
-        && [[ $cached_key == "$key" && -n $cached ]]; then
-        echo "$cached"; return
+    if [[ -r $backend_cache ]] && read -r cached_key b g < "$backend_cache" \
+        && [[ $cached_key == "$key" && -n $b && -n $g ]]; then
+        det_backend=$b det_guard=$g; return
     fi
-    cached=$(detect_backend)
-    mkdir -p "$run_dir" && printf '%s %s\n' "$key" "$cached" > "$backend_cache"
-    echo "$cached"
+    b=$(detect_backend) g=no
+    [[ $b == framework ]] && sudo -n -l "$FT" --charge-current-limit "$SLOW_MA" >/dev/null 2>&1 \
+        && sudo -n -l "$FT" --charge-current-limit "$FULL_MA" >/dev/null 2>&1 && g=yes
+    mkdir -p "$run_dir" && printf '%s %s %s\n' "$key" "$b" "$g" > "$backend_cache"
+    det_backend=$b det_guard=$g
 }
 
 detect_backend() {
@@ -109,6 +136,33 @@ save_pref() {   # save_pref on|off <limit>
     mkdir -p "$state_dir" && printf '%s %s\n' "$1" "$2" > "$pref_file"
 }
 
+guard_on() { [[ ! -r $guard_file || $(<"$guard_file") != off ]]; }
+
+# slow on|off — cap the charge current, or lift the cap. `on` refuses (exit
+# 1) when the guard is switched off or can't work here, so the monitor can
+# call it blindly.
+slow() {
+    guard_possible || return 1
+    if [[ $1 == on ]]; then
+        guard_on || return 1
+        sudo -n "$FT" --charge-current-limit "$SLOW_MA" >/dev/null 2>&1 || return 1
+        mkdir -p "$state_dir" && : > "$slowed_file"
+    else
+        sudo -n "$FT" --charge-current-limit "$FULL_MA" >/dev/null 2>&1 || return 1
+        rm -f "$slowed_file"
+    fi
+    push
+}
+
+heat_guard() {   # heat_guard on|off|toggle
+    local want=$1
+    [[ $want == toggle ]] && { guard_on && want=off || want=on; }
+    mkdir -p "$state_dir" && echo "$want" > "$guard_file"
+    # Switched off mid-slowdown: don't leave the EC capped.
+    [[ $want == off && -e $slowed_file ]] && slow off
+    push
+}
+
 is_preset() {
     local p
     for p in "${PRESETS[@]}"; do [[ $1 == "$p" ]] && return 0; done
@@ -134,11 +188,14 @@ status() {
     esac
     [[ $enabled == true ]] || enabled=false
     [[ $limit =~ ^[0-9]+$ && $limit -gt 0 ]] || limit=$DEFAULT_LIMIT
-    local json presets
+    local json presets hg_avail=false hg=false slowed=false
     presets=$(IFS=,; echo "${PRESETS[*]}")
-    json=$(printf '{"available":%s,"backend":"%s","enabled":%s,"limit":%s,"adjustable":%s,"presets":[%s]}' \
+    guard_possible && hg_avail=true
+    guard_on && hg=true
+    [[ -e $slowed_file ]] && slowed=true
+    json=$(printf '{"available":%s,"backend":"%s","enabled":%s,"limit":%s,"adjustable":%s,"presets":[%s],"heat_guard_available":%s,"heat_guard":%s,"slowed":%s}' \
         "$([[ $b == none ]] && echo false || echo true)" "$b" "$enabled" "$limit" \
-        "$adjustable" "$presets")
+        "$adjustable" "$presets" "$hg_avail" "$hg" "$slowed")
     mkdir -p "$run_dir" && printf '%s\n' "$json" > "$status_cache"
     echo "$json"
 }
@@ -208,5 +265,13 @@ case ${1:-status} in
         [[ -r $pref_file && $(backend) == framework ]] || exit 0
         read_pref
         set_limit "$pref_on" ;;
+    heat-guard)
+        [[ ${2:-} == on || ${2:-} == off || ${2:-} == toggle ]] \
+            || { echo "usage: charge-limit heat-guard on|off|toggle" >&2; exit 2; }
+        heat_guard "$2" ;;
+    slow)
+        [[ ${2:-} == on || ${2:-} == off ]] \
+            || { echo "usage: charge-limit slow on|off" >&2; exit 2; }
+        slow "$2" ;;
     *) sed -n '3,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
 esac

@@ -46,6 +46,22 @@ FLAP_COUNT=6
 TARGET_MARGIN=5
 CHARGER_TIMEOUT_MS=30000
 
+# Heat guard. Charging at full speed heats the same corner of the case as
+# the CPU; under a long heavy load (a virus scan, a build) the two together
+# can trip the EC's thermal throttle, which drops the CPU to 200 MHz until it
+# cools. So: CPU package at or above HOT_C for HOT_SECS while charging →
+# slow charging down (charge-limit slow on); at or below COOL_C for
+# COOL_SECS → full speed again. Off from the battery popup, or when the
+# sudoers rule doesn't allow it (charge-limit slow on refuses then).
+HOT_C=90
+HOT_SECS=30
+COOL_C=75
+COOL_SECS=120
+HEAT_TIMEOUT_MS=15000
+CHARGE_LIMIT=${SANELAND_CHARGE_LIMIT:-$(dirname "$(readlink -f "$0")")/charge-limit}
+SLOWED_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/saneland/charge-slowed"
+THERMAL_DIR=${SANELAND_THERMAL_DIR:-/sys/class/thermal}
+
 # Overridable so the logic can be exercised against a fake sysfs tree.
 PS_DIR=${SANELAND_POWER_SUPPLY_DIR:-/sys/class/power_supply}
 
@@ -147,6 +163,7 @@ evaluate() {
     fi
 
     check_charger "$online" "$status"
+    check_heat "$online" "$status"
 
     # Poll fast while discharging in a low band so a persistent popup's
     # percentage keeps pace with the draining battery, and on AC so the
@@ -258,6 +275,56 @@ check_charger() {   # check_charger <online> <status>; reads $cap
         # would alert every few minutes.
         [[ $online != 1 ]] || (( ! below )) && drain_alerted=0
     fi
+}
+
+# --- Heat guard (see HOT_C above) -------------------------------------------
+
+hot_since=""      # when the CPU went above HOT_C (cleared once below it)
+cool_since=""     # when it fell to COOL_C or below (cleared once above it)
+heat_refused=0    # `slow on` said no (guard off, or no sudo rule): don't
+                  # ask again every poll; re-armed once the CPU cools
+heat_last_online=""
+
+cpu_temp() {   # package temperature in whole °C, empty if unknown
+    local z
+    for z in "$THERMAL_DIR"/thermal_zone*; do
+        [[ $(read_first "$z/type") == x86_pkg_temp ]] || continue
+        echo $(( $(read_first "$z/temp") / 1000 )); return
+    done
+}
+
+check_heat() {   # check_heat <online> <status>
+    local online=$1 status=$2 now=${SANELAND_NOW:-$EPOCHSECONDS} t slowed=0
+    t=$(cpu_temp)
+    [[ -n $t ]] || return
+    [[ -e $SLOWED_FILE ]] && slowed=1
+
+    if (( t >= HOT_C )); then hot_since=${hot_since:-$now}; else hot_since=""; fi
+    if (( t <= COOL_C )); then cool_since=${cool_since:-$now}; else cool_since=""; fi
+
+    if (( slowed )); then
+        if [[ -n $cool_since ]] && (( now - cool_since >= COOL_SECS )); then
+            "$CHARGE_LIMIT" slow off >/dev/null 2>&1 \
+                && logger -t saneland-battery "heat guard: CPU at ${t}°C, charging at full speed again" 2>/dev/null
+        elif [[ $online == 1 && $heat_last_online == 0 ]]; then
+            # Plugged back in while still hot: the EC may have dropped the
+            # cap with the old charger, so set it again.
+            "$CHARGE_LIMIT" slow on >/dev/null 2>&1
+        fi
+    elif [[ $online == 1 && $status == Charging && -n $hot_since ]] \
+        && (( now - hot_since >= HOT_SECS && ! heat_refused )); then
+        if "$CHARGE_LIMIT" slow on >/dev/null 2>&1; then
+            notify-send -a "Battery" -u normal -t "$HEAT_TIMEOUT_MS" \
+                "Charging slowed down" \
+                "The CPU is at ${t}°C. Charging slowly until it cools, so the laptop doesn't throttle itself." \
+                >/dev/null 2>&1
+            logger -t saneland-battery "heat guard: CPU at ${t}°C, charging slowed" 2>/dev/null
+        else
+            heat_refused=1
+        fi
+    fi
+    [[ -n $cool_since ]] && heat_refused=0
+    heat_last_online=$online
 }
 
 # Sourced (by a test) rather than run: stop here, before the singleton lock

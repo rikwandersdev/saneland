@@ -153,7 +153,8 @@ Done. Next steps:
        sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=i2c-dev
      Optional, Framework laptops without kernel charge control only: let the
      battery popup set the charge limit (60/70/80/90/100%) and show the real
-     battery cycle count (the kernel's wraps at 256):
+     battery cycle count (the kernel's wraps at 256), and slow charging
+     while the CPU runs hot:
        sudo visudo -cf sudoers/saneland-charge-limit && \
        sudo install -m 440 sudoers/saneland-charge-limit /etc/sudoers.d/
   3. Set your monitors / app choices in ~/.config/hypr/local.lua
