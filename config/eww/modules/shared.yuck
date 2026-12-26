@@ -8,29 +8,31 @@
 ;; by the same generic pref scripts — so the widgets are parameterized
 ;; once here instead of copied per popup.
 
-;; A single preference checkbox row: a stripped GTK check whose glyph
-;; dims (off) / accents (on), plus a clickable label that flips it.
+;; What's inside every checkbox row: the box (FontAwesome check-square /
+;; square) and the label. The row around it does the toggling.
+;;
+;; The box is drawn, not eww's own checkbox: that one runs :onchecked
+;; whenever it's created checked or its value changes, so commands ran on
+;; every popup open and twice per click.
+;;
+;; The padding + hover fill live on this box, not the row's eventbox: a
+;; GtkEventBox doesn't paint its background over its own padding, so the
+;; wash would stop short of the padded edges. A GtkBox does, so the fill
+;; covers the whole padded row.
+(defwidget check-row [checked label]
+  (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
+    (label :class {checked ? "pref-check checked" : "pref-check"}
+           :text {checked ? "" : ""})
+    (label :xalign 0 :hexpand true :text label)))
+
+;; A single preference row: clicking anywhere on it flips the pref.
 ;; `name` is the pref key (eww var + state file), `value` the current
-;; "true"/"false" string, `label` the row text. onchecked/onunchecked
-;; pass the explicit target so the state file and checkbox can't drift.
+;; "true"/"false" string, `label` the row text. The click passes the
+;; explicit target so the state file and checkbox can't drift.
 (defwidget pref-toggle [name value label]
-  ;; The whole row is one clickable eventbox (so it takes a hover wash like
-  ;; the other popup items). Clicking anywhere but the checkbox flips the
-  ;; pref via this handler; clicking the checkbox itself is consumed by the
-  ;; checkbox (which returns the event handled, so this onclick won't also
-  ;; fire) and flips via its own onchecked/onunchecked — never a double toggle.
   (eventbox :class "pref-row" :cursor "pointer"
             :onclick "~/.config/eww/scripts/eww-pref-toggle.sh ${name} ${value == 'true' ? 'false' : 'true'}"
-    ;; The padding + hover fill live on this inner box, not the eventbox: a
-    ;; GtkEventBox doesn't paint its background over its own padding, so the
-    ;; wash would stop short of the padded edges. A GtkBox does, so the fill
-    ;; covers the whole padded row.
-    (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
-      (checkbox :class "pref-check"
-                :checked {value == "true"}
-                :onchecked "~/.config/eww/scripts/eww-pref-toggle.sh ${name} true"
-                :onunchecked "~/.config/eww/scripts/eww-pref-toggle.sh ${name} false")
-      (label :xalign 0 :hexpand true :text label))))
+    (check-row :checked {value == "true"} :label label)))
 
 ;; Like pref-toggle, but for the clock-popup's week-start preference: after
 ;; flipping "clock-monday-first" it also re-renders the calendar (cal.sh
@@ -40,12 +42,7 @@
 (defwidget week-start-toggle [value]
   (eventbox :class "pref-row" :cursor "pointer"
             :onclick "~/.config/eww/scripts/eww-pref-toggle.sh clock-monday-first ${value == 'true' ? 'false' : 'true'}; ~/.config/eww/scripts/cal.sh refresh"
-    (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
-      (checkbox :class "pref-check"
-                :checked {value == "true"}
-                :onchecked   "~/.config/eww/scripts/eww-pref-toggle.sh clock-monday-first true; ~/.config/eww/scripts/cal.sh refresh"
-                :onunchecked "~/.config/eww/scripts/eww-pref-toggle.sh clock-monday-first false; ~/.config/eww/scripts/cal.sh refresh")
-      (label :xalign 0 :hexpand true :text "Start week on Monday"))))
+    (check-row :checked {value == "true"} :label "Start week on Monday")))
 
 ;; Collapsible "Options" disclosure: a flat clickable header (heading +
 ;; flipping chevron) over a revealer holding the passed children. The

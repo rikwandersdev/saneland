@@ -71,7 +71,8 @@
            :text {battery-info.time != ""
                   ? "${battery-info.time} ${battery-info.time_label}"
                   : battery-info.time_label})
-    (battery-popup-stats)))
+    (battery-popup-stats)
+    (battery-popup-temps)))
 
 (defwidget battery-popup-profile-button [profile current label]
   (button :class {profile == current ? "power-profile-button active" : "power-profile-button"}
@@ -101,28 +102,18 @@
     (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
               :tooltip "Stop charging at the limit — keeps a battery that's mostly plugged in from wearing out. Turn off before a trip for a full charge."
               :onclick "~/.local/bin/charge-limit toggle &"
-      (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
-        ;; A drawn checkbox (FontAwesome square / check-square), not eww's
-        ;; checkbox: eww 0.5's fires :onchecked every time it's created
-        ;; checked, which re-ran `charge-limit set on` each time the popup
-        ;; opened. The row's onclick does the toggling.
-        (label :class {charge-limit.enabled ? "charge-limit-check checked" : "charge-limit-check"}
-               :text {charge-limit.enabled ? "" : ""})
-        (label :xalign 0 :hexpand true :text "Limit charge to ${charge-limit.limit}%")))))
+      (check-row :checked {charge-limit.enabled}
+                 :label "Limit charge to ${charge-limit.limit}%"))))
 
 ;; Heat-guard row, under Options: slow charging down while the CPU runs
-;; hot (see HOT_C in bin/hypr-battery-monitor). Same drawn checkbox as the
-;; limit row. Hidden unless the sudoers rule allows it.
+;; hot (see HOT_C in bin/hypr-battery-monitor). Hidden unless the sudoers rule allows it.
 (defwidget battery-popup-heat-guard []
   (box :visible {charge-limit.heat_guard_available ?: false}
-    (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
+    (eventbox :class "pref-row" :cursor "pointer"
               :tooltip "While the CPU is hot, charge slowly: charging at full speed adds its heat to the CPU's, and together they can make the laptop throttle itself to a crawl."
               :onclick "~/.local/bin/charge-limit heat-guard toggle &"
-      (box :class "pref-row-inner" :orientation "h" :space-evenly false :spacing 8
-        (label :class {(charge-limit.heat_guard ?: false) ? "charge-limit-check checked" : "charge-limit-check"}
-               :text {(charge-limit.heat_guard ?: false) ? "" : ""})
-        (label :xalign 0 :hexpand true
-               :text {(charge-limit.slowed ?: false) ? "Charge slowly when hot (now slowed)" : "Charge slowly when hot"})))))
+      (check-row :checked {charge-limit.heat_guard ?: false}
+                 :label {(charge-limit.slowed ?: false) ? "Charge slowly when hot (now slowed)" : "Charge slowly when hot"}))))
 
 ;; The limit itself, while it's on and the backend can change it (the
 ;; framework one; UPower's threshold is fixed). Same buttons as the power
@@ -160,7 +151,22 @@
 
 (defwidget battery-popup-stats []
   (label :class "battery-popup-stats" :xalign 0
+         :visible {battery-show-stats == "true"}
          :text "Health ${battery-info.health}% · ${battery-info.cycles} cycles · ${battery-info.rate}"))
+
+;; Second stats line: CPU and battery temperature and fan speed, each left
+;; out when the laptop doesn't report it (see temps in battery-state.sh). A
+;; temperature turns orange once it's worth noticing. Hidden by the "Show
+;; temps and fan speed" preference.
+(defwidget battery-popup-temps []
+  (box :orientation "h" :space-evenly false :spacing 4
+       :visible {battery-info.temps_available && battery-show-temps == "true"}
+    (label :class {battery-info.temp_cpu_hot ? "battery-popup-stats hot" : "battery-popup-stats"}
+           :visible {battery-info.temp_cpu != ""} :text {battery-info.temp_cpu})
+    (label :class {battery-info.temp_battery_hot ? "battery-popup-stats hot" : "battery-popup-stats"}
+           :visible {battery-info.temp_battery != ""} :text {battery-info.temp_battery})
+    (label :class "battery-popup-stats"
+           :visible {battery-info.fan != ""} :text {battery-info.fan})))
 
 (defwidget battery-popup-brightness []
   ;; Brightness row in the battery popup — GtkScale so the user can drag
@@ -209,6 +215,11 @@
     (options-section :expanded battery-options-expanded :var "battery-options-expanded"
       (pref-toggle :name "battery-show-percent" :value battery-show-percent
                    :label "Show battery percentage on bar")
+      (pref-toggle :name "battery-show-stats" :value battery-show-stats
+                   :label "Show health, cycles and power")
+      (box :visible {battery-info.temps_available}
+        (pref-toggle :name "battery-show-temps" :value battery-show-temps
+                     :label "Show temps and fan speed"))
       (battery-popup-heat-guard))
     (battery-popup-theme)
     (battery-popup-brightness)))

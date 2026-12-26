@@ -68,7 +68,8 @@ hyprexpo.
   charger isn't keeping up (plugged in but draining or not charging) or keeps
   cutting in and out — the early sign of a weak charger or a loose cable. On
   older Frameworks it also slows charging while the CPU runs hot, so the two
-  together don't make the laptop throttle itself.
+  together don't make the laptop throttle itself. The battery popup shows the
+  CPU and battery temperature and the fan speed (hide them under Options).
 - **No windows lost to a hot-plug** — unplug a screen and its windows merge
   into the same-numbered desktop on the screen that's left, instead of
   stranding themselves on desktops no key can reach. Plug it back in and they
@@ -128,6 +129,8 @@ binding/autostart if missing):
 - `hyprsunset` — night-light color temperature (autostarted)
 - `hyprshot` + `satty` — screenshot capture & annotation (Print-key binds)
 - `imagemagick` — only for `wallpaper-fetch`, which measures candidate images
+- `wlrctl` — keeps the hover highlight on the right row when clicking an
+  option resizes its popup
 - `framework-system` (`framework_tool`) — only for the battery popup's charge
   limit on Framework laptops whose EC lacks the kernel's charge control (see
   [Battery charge limit](#battery-charge-limit))

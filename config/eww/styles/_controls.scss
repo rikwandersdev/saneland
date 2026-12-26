@@ -139,11 +139,8 @@ revealer { background-color: transparent; }
 
 // Preference checkbox row inside an Options disclosure ("Show network
 // name on bar" / "Show volume percentage on bar"), rendered by the
-// shared `pref-toggle` widget. The indicator is a GTK `check` node
-// inside the checkbutton; we strip the box (no background, no border)
-// and let only the checkmark glyph show — dimmed when off, brightened
-// to $fg when on. The label is vertically centered and dimmed like
-// the other rows.
+// shared `pref-toggle` widget. The indicator is a
+// square glyph, dimmed when off and brightened to $ui-select when on.
 // The whole row is a clickable eventbox; the padded inner box carries the
 // content and the hover fill. On hover the box washes a full-width squared
 // band (no radius, so it reads as a list band, not a pill) whose background
@@ -161,18 +158,17 @@ revealer { background-color: transparent; }
 // The last row sits at the container's bottom, so round its hover fill there
 // to follow the rounded corners ($radius-group - 1px, matching the header's
 // top) instead of squaring off past the edge.
-.pref-row:last-child:hover > .pref-row-inner {
+// A row that can be hidden sits in a box of its own, hence the second one.
+.options-body > .pref-row:last-child:hover > .pref-row-inner,
+.options-body > box:last-child > .pref-row:hover > .pref-row-inner {
     border-bottom-left-radius: $radius-group - 1px;
     border-bottom-right-radius: $radius-group - 1px;
 }
-.pref-check check {
+.pref-check {
     min-width: 16px;
-    min-height: 16px;
-    border: none;
-    background: none;
-    box-shadow: none;
+    font-size: 16px;
     color: $fg-dim;
 }
-.pref-check check:checked {
+.pref-check.checked {
     color: $ui-select;
 }

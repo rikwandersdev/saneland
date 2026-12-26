@@ -92,6 +92,15 @@
   :initial "true"
   "~/.config/eww/scripts/eww-pref-state.sh battery-show-percent")
 
+;; Whether the battery popup shows its line of health, cycles and power, and
+;; the one of temperatures and fan speed.
+(deflisten battery-show-stats
+  :initial "true"
+  "~/.config/eww/scripts/eww-pref-state.sh battery-show-stats")
+(deflisten battery-show-temps
+  :initial "true"
+  "~/.config/eww/scripts/eww-pref-state.sh battery-show-temps")
+
 ;; UI preference: show the current date alongside the clock's time on the
 ;; bar (shares the generic pref seeder). Defaults off so the bar stays a
 ;; bare clock unless the user opts in via the clock popup's Options.
@@ -128,7 +137,7 @@
 ;; rate, cycle count, health, current power profile. Driven by upower
 ;; (parsed in battery-state.sh) at 5s cadence.
 (deflisten battery-info
-  :initial '{"state":"unknown","percent":100,"time":"","time_label":"","rate":"0.0 W","cycles":"—","health":null,"profile":"","profile_available":false}'
+  :initial '{"state":"unknown","percent":100,"time":"","time_label":"","rate":"0.0 W","cycles":"—","health":null,"profile":"","profile_available":false,"temps_available":false,"temp_cpu":"","temp_cpu_hot":false,"temp_battery":"","temp_battery_hot":false,"fan":""}'
   "~/.config/eww/scripts/battery-state.sh")
 
 ;; Battery charge limit (bin/charge-limit): whether a backend exists, which

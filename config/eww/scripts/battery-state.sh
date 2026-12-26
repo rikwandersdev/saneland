@@ -151,6 +151,86 @@ def true_cycles(kernel):
     return t0 + (kernel - k0) % 256
 
 
+SYS_CLASS = os.environ.get("SANELAND_SYS_CLASS_DIR", "/sys/class")
+CPU_HOT_C = 90      # where the heat guard steps in: HOT_C in hypr-battery-monitor
+BATTERY_HOT_C = 45  # the usual upper limit for charging a lithium battery
+
+
+def read_sys(path):
+    """A sysfs file's text, or "" (sensors can vanish or refuse a read)."""
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def read_number(path):
+    text = read_sys(path)
+    return int(text) if re.fullmatch(r"-?\d+", text) else None
+
+
+def hwmon_inputs(kind):
+    """Yield (chip name, label, value) for every hwmon <kind>N_input."""
+    for path in sorted(glob.glob(f"{SYS_CLASS}/hwmon/hwmon*/{kind}*_input")):
+        value = read_number(path)
+        if value is not None:
+            chip = read_sys(os.path.join(os.path.dirname(path), "name"))
+            yield chip, read_sys(path.replace("_input", "_label")), value
+
+
+def cpu_temp():
+    """CPU package temperature in °C, or None."""
+    for zone in glob.glob(f"{SYS_CLASS}/thermal/thermal_zone*"):
+        if read_sys(f"{zone}/type") == "x86_pkg_temp":
+            value = read_number(f"{zone}/temp")
+            if value is not None:
+                return round(value / 1000)
+    for chip, label, value in hwmon_inputs("temp"):
+        if chip == "k10temp" and label in ("Tctl", ""):   # AMD
+            return round(value / 1000)
+    return None
+
+
+def battery_temp():
+    """Battery temperature in °C, or None."""
+    for path in glob.glob(f"{SYS_CLASS}/power_supply/BAT*/temp"):
+        value = read_number(path)
+        if value is not None:
+            return round(value / 10)   # tenths of a degree here
+    for chip, label, value in hwmon_inputs("temp"):
+        if chip == "cros_ec" and label.startswith("Battery"):   # Framework
+            return round(value / 1000)
+    return None
+
+
+def fan_rpm():
+    """The fastest fan's speed in rpm (0 = standing still), or None."""
+    return max((v for _, _, v in hwmon_inputs("fan")), default=None)
+
+
+def temps():
+    """The popup's temperature line, as ready-made segments: text is "" for
+    whatever this laptop doesn't report, which hides that segment."""
+    cpu, bat, fan = cpu_temp(), battery_temp(), fan_rpm()
+    parts = {
+        "cpu": "" if cpu is None else f"CPU {cpu} °C",
+        "battery": "" if bat is None else f"Battery {bat} °C",
+        "fan": "" if fan is None else f"Fan {fan} rpm" if fan else "Fan off",
+    }
+    shown = [k for k, text in parts.items() if text]
+    for k in shown[1:]:
+        parts[k] = "· " + parts[k]
+    return {
+        "temps_available": bool(shown),
+        "temp_cpu": parts["cpu"],
+        "temp_cpu_hot": cpu is not None and cpu >= CPU_HOT_C,
+        "temp_battery": parts["battery"],
+        "temp_battery_hot": bat is not None and bat >= BATTERY_HOT_C,
+        "fan": parts["fan"],
+    }
+
+
 def emit():
     info = upower_info()
     state = info.get("state", "unknown")
@@ -194,6 +274,7 @@ def emit():
         "time_label": time_label,
         "profile": profile,
         "profile_available": bool(profile),
+        **temps(),
     }), flush=True)
 
 
