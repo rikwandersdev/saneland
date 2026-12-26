@@ -242,6 +242,11 @@ Turn it off before a trip for a full charge. It's driven by
   speed. You get a notification when charging slows down. The CPU's own
   heat still remains, so a heavy enough load can still trip the throttle.
 
+If the limit is off and the battery has sat full on the charger for three
+hours, a notification offers to turn it on, at most once a week. **Don't
+remind me** on it stops that for good; delete
+`~/.local/state/saneland/full-reminder` to get it back.
+
 With neither available the toggle stays hidden. `charge-limit status`
 shows what it found.
 

@@ -62,6 +62,20 @@ CHARGE_LIMIT=${SANELAND_CHARGE_LIMIT:-$(dirname "$(readlink -f "$0")")/charge-li
 SLOWED_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/saneland/charge-slowed"
 THERMAL_DIR=${SANELAND_THERMAL_DIR:-/sys/class/thermal}
 
+# Full-battery reminder. Months spent full on the charger wear a battery out,
+# and it's easy to forget the charge limit is off. On AC and full for
+# FULL_REMIND_SECS with the limit available but off → offer to turn it on, at
+# most once per FULL_REMIND_EVERY. A top-up before a trip is over sooner than
+# that. Full means FULL_PCT reached and not fallen below FULL_KEEP_PCT since:
+# the EC lets a full battery sag a little before topping it up again.
+FULL_PCT=98
+FULL_KEEP_PCT=90
+FULL_REMIND_SECS=$(( 3 * 3600 ))
+FULL_REMIND_EVERY=$(( 7 * 86400 ))
+# When the last reminder was shown (epoch seconds), or "off" after "Don't
+# remind me". Delete the file to get reminders again.
+FULL_REMIND_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/saneland/full-reminder"
+
 # Overridable so the logic can be exercised against a fake sysfs tree.
 PS_DIR=${SANELAND_POWER_SUPPLY_DIR:-/sys/class/power_supply}
 
@@ -164,6 +178,7 @@ evaluate() {
 
     check_charger "$online" "$status"
     check_heat "$online" "$status"
+    check_full "$online"
 
     # Poll fast while discharging in a low band so a persistent popup's
     # percentage keeps pace with the draining battery, and on AC so the
@@ -325,6 +340,49 @@ check_heat() {   # check_heat <online> <status>
     fi
     [[ -n $cool_since ]] && heat_refused=0
     heat_last_online=$online
+}
+
+# --- Full-battery reminder (see FULL_PCT above) -----------------------------
+
+full_since=""     # when the battery was first seen full on this charger
+
+check_full() {   # check_full <online>; reads $cap
+    local now=${SANELAND_NOW:-$EPOCHSECONDS} last="" json limit
+    if [[ $1 != 1 ]] || (( cap < FULL_KEEP_PCT )); then full_since=""; return; fi
+    (( cap >= FULL_PCT )) && full_since=${full_since:-$now}
+    [[ -n $full_since ]] && (( now - full_since >= FULL_REMIND_SECS )) || return
+
+    # Due. Whatever happens below, look again only after another full stretch,
+    # so this doesn't ask the EC for the limit on every poll.
+    full_since=$now
+    [[ -r $FULL_REMIND_FILE ]] && last=$(<"$FULL_REMIND_FILE")
+    [[ $last == off ]] && return
+    [[ $last =~ ^[0-9]+$ ]] && (( now - last < FULL_REMIND_EVERY )) && return
+    json=$("$CHARGE_LIMIT" status 2>/dev/null)
+    [[ $json == *'"available":true'* && $json == *'"enabled":false'* \
+        && $json =~ \"limit\":([0-9]+) ]] || return
+    limit=${BASH_REMATCH[1]}
+    mkdir -p "${FULL_REMIND_FILE%/*}" && echo "$now" > "$FULL_REMIND_FILE"
+    logger -t saneland-battery "full on the charger for $(( FULL_REMIND_SECS / 3600 )) hours, suggested a charge limit" 2>/dev/null
+    full_remind "$limit" &
+}
+
+# Show the reminder and act on the button. notify-send waits for as long as
+# the notification exists, so this runs in the background, and closes the
+# fds it inherited: holding the singleton lock would keep a restarted
+# monitor from starting. No -t: notify-send would withdraw the notification
+# after it, while this way it stays in swaync's panel for whoever was away.
+full_remind() {   # full_remind <limit>
+    exec 9>&-
+    [[ -n ${UDEV:-} ]] && exec {UDEV}<&-
+    case $(notify-send -a "Battery" -u normal \
+        -A "limit=Limit to $1%" -A "never=Don't remind me" \
+        "Battery has been full for hours" \
+        "Always charging to 100% wears it out sooner. If you're mostly plugged in, a charge limit makes it last longer." \
+        2>/dev/null) in
+        limit) "$CHARGE_LIMIT" set on ;;
+        never) echo off > "$FULL_REMIND_FILE" ;;
+    esac
 }
 
 # Sourced (by a test) rather than run: stop here, before the singleton lock
