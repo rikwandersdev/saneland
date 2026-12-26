@@ -97,9 +97,6 @@
 ;; the machine, not the bar. Hidden when no backend is available (see
 ;; charge-limit).
 (defwidget battery-popup-charge-limit []
-  ;; :visible sits on a box around the eventbox, not on the eventbox: in
-  ;; eww 0.5 an eventbox with :visible tied to the same variable as its
-  ;; children stops passing updates down after the popup is reopened.
   (box :visible {charge-limit.available}
     (eventbox :class "pref-row charge-limit-row" :cursor "pointer"
               :tooltip "Stop charging at the limit — keeps a battery that's mostly plugged in from wearing out. Turn off before a trip for a full charge."
@@ -139,7 +136,13 @@
 (defwidget battery-popup-charge-limit-presets []
   (box :class "power-profile-row charge-limit-presets" :orientation "h" :space-evenly true :spacing 6
        :visible {charge-limit.available && (charge-limit.adjustable ?: false) && charge-limit.enabled}
-    (for value in {charge-limit.presets ?: "[]"}
+    ;; A fixed list (PRESETS in bin/charge-limit), not charge-limit.presets:
+    ;; a `for` over a variable rebuilds its children whenever that variable
+    ;; changes, and here the children read charge-limit too. eww 0.5 then
+    ;; tries to update a button it just removed ("Scope not in graph") and
+    ;; gives up on every widget it hadn't reached yet, in random order: the
+    ;; checkmarks above often stayed as they were.
+    (for value in "[60, 70, 80, 90]"
       (battery-popup-charge-limit-preset :value value))))
 
 (defwidget battery-popup-theme []

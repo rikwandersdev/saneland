@@ -44,7 +44,8 @@ set -uo pipefail
 
 # Nothing below 60: the battery lasts barely longer for it, and a laptop
 # capped lower has little to run on once it's unplugged. Changing these?
-# The sudoers rule lists each one: change it to match.
+# The sudoers rule and the popup's preset row (battery.yuck) list each one:
+# change those to match.
 PRESETS=(60 70 80 90)
 DEFAULT_LIMIT=80
 # Heat guard: charging at full speed (~40 W into the battery) adds its heat
