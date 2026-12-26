@@ -1,0 +1,31 @@
+#!/bin/sh
+#
+# Idle suspend that leaves a charging laptop awake. hypridle.conf starts this
+# (as the user unit idle-suspend) once the session has been idle long enough,
+# and stops it on the first input.
+#
+# On battery it suspends at once. On mains power it waits, so work running in
+# the background, or reached remotely, carries on. Unplugged for GRACE seconds
+# in a row it suspends after all; the grace leaves time to carry the laptop to
+# another desk and plug it in there.
+
+GRACE=300
+POWER=${POWER_SUPPLY_DIR:-/sys/class/power_supply}
+
+# Mains only: wireless keyboards and mice have an `online` of their own.
+on_mains() {
+    for s in "$POWER"/*; do
+        [ "$(cat "$s/type" 2>/dev/null)" = Mains ] &&
+            [ "$(cat "$s/online" 2>/dev/null)" = 1 ] && return 0
+    done
+    return 1
+}
+
+if on_mains; then
+    off=0
+    while [ "$off" -lt "$GRACE" ]; do
+        sleep 10
+        if on_mains; then off=0; else off=$((off + 10)); fi
+    done
+fi
+exec systemctl suspend
