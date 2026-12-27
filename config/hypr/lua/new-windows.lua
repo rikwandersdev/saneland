@@ -24,10 +24,12 @@ local home, hypr = ctx.home, ctx.hypr
 --
 -- THE ONE RULE from hypr-max-on-open applies here too: only a window that is
 -- the ONLY ONE OF ITS CLASS is a main window, unless window-policy.conf lists
--- its class `multi` (a browser). Lua has no regexes, so the policy's `multi` and
--- `never` lines become rules that tag those windows `multi` / `policy-never`,
--- and Hyprland matches them before either hook runs. That reads the files with
--- the same parsing as hypr_policy_lookup, local file first.
+-- its class `multi` (a browser, a terminal). Lua has no regexes, so the policy's
+-- `multi`, `never` and `popup` lines become rules that tag those windows `multi`
+-- / `policy-never` / `policy-popup`, and Hyprland matches them before either
+-- hook runs. That reads the files with the same parsing as hypr_policy_lookup,
+-- local file first. `popup` matches a TITLE, the other two a class.
+local policy_tags = { multi = "+multi", never = "+policy-never", popup = "+policy-popup" }
 local policy_files = {
     hypr .. "window-policy.local.conf",
     hypr .. "window-policy.conf",
@@ -39,12 +41,12 @@ for _, path in ipairs(policy_files) do
         for raw in f:lines() do
             local line = raw:gsub("%s#.*$", "")
             local kw, re = line:match("^%s*([a-z]+)%s+(.-)%s*$")
-            if (kw == "multi" or kw == "never") and re ~= "" then
+            if policy_tags[kw] and re ~= "" then
                 n = n + 1
                 hl.window_rule({
                     name  = "policy-" .. kw .. "-" .. path:match("[^/]*$") .. "-" .. n,
-                    match = { class = re },
-                    tag   = kw == "multi" and "+multi" or "+policy-never",
+                    match = kw == "popup" and { title = re } or { class = re },
+                    tag   = policy_tags[kw],
                 })
             end
         end
@@ -126,9 +128,10 @@ end
 -- geometry followed by a jump to the remembered one. This is apply_saved_geometry
 -- from hypr-max-on-open, step for step, and reads the same
 -- ~/.cache/hypr-window-state/<class>.json (see hypr-window-lib.sh for the
--- schema). It leaves the rest of the daemon's open path alone: `multi` classes
--- (decided partly by title, which a browser dialog sets only after it maps)
--- and a first-ever open of an `always` class are still sized from outside.
+-- schema). It leaves the rest of the daemon's open path alone: a `multi` window
+-- that maps without a title (a browser dialog sets its own only afterwards, so
+-- there is no telling yet) and a first-ever open of an `always` class are still
+-- sized from outside.
 local state_dir = (os.getenv("XDG_CACHE_HOME") or (home .. "/.cache")) .. "/hypr-window-state/"
 local edge_tolerance = 8   -- hypr-max-on-open's edge_tolerance
 
@@ -272,8 +275,14 @@ end
 
 hl.on("window.open", guarded("restore", function(w)
     if not w.floating or w.fullscreen ~= 0 then return end
-    if has_tag(w, "multi") or has_tag(w, "dialog") or has_tag(w, "policy-never") then return end
-    if has_sibling(w) then return end
+    if has_tag(w, "dialog") or has_tag(w, "policy-never") then return end
+    -- The daemon's is_main: a `multi` window is judged by its title, any other
+    -- by whether it is the only one of its class.
+    if has_tag(w, "multi") then
+        if (w.title or "") == "" or has_tag(w, "policy-popup") then return end
+    elseif has_sibling(w) then
+        return
+    end
 
     local area = work_area(w.monitor)
     local e = saved_entry(w.class, area.name)
@@ -330,6 +339,6 @@ end))
 -- Trade-off for using the daemon: a visible jump on apps that would otherwise
 -- have been sized before first paint. A REMEMBERED geometry no longer pays it —
 -- the window.open hook above restores that before the window is drawn — but a
--- browser's (`multi`) and a first-ever `always` maximize still do.
+-- first-ever `always` maximize still does.
 -- mod+Shift+m still toggles real fullscreen when you want bar-covering, and
 -- mod+Alt+m flips the focused window's class between `always` and `leave`.
