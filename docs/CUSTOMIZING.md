@@ -35,6 +35,27 @@ table of defaults as `local v = ...`. `install.sh` seeds it from
   them; rebinding a base key to something else entirely means editing
   `lua/binds.lua`.
 
+### Which windows open maximized — `~/.config/hypr/window-policy.local.conf`
+Sizes are remembered per app and per screen, so resizing a window is often all
+you need. For the rest, focus the window and:
+
+| You want | Do |
+|---|---|
+| This app to open maximized, or to stop doing so | `mod+Alt+m` |
+| This exact size and position remembered | `mod+Alt+Shift+m` |
+| *Every* window of the app sized, not only the first | `hypr-window-policy multi` |
+| To know why a window opened the way it did | `hypr-window-policy show` |
+| The app's rules and remembered size gone | `hypr-window-policy forget` |
+
+From a terminal the focused window is the terminal itself, so name the app's
+class: `hypr-window-policy multi org.gnome.Nautilus` (`hyprctl clients | grep
+class` lists them). Only the first window of an app is sized by default because
+a second one is usually a dialog; use `multi` for apps whose windows are all
+real ones. Browsers and most terminals already have it.
+
+The commands write the file for you; the format is explained at the top of
+`window-policy.conf`.
+
 ### eww bar styling — `config/eww/_local.scss`
 Imported by `_eww-common.scss`. The active theme's palette (`$bg`, `$fg`,
 `$accent`, `$accent-tint`, …) is already defined, so reassign those or set the

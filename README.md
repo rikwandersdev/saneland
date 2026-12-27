@@ -333,6 +333,7 @@ never clobbers your tweaks. Full guide:
 - **`~/.config/hypr/window-policy.local.conf`** — which apps open maximized,
   ahead of the defaults in `window-policy.conf`. `mod+Alt+m` and
   `hypr-window-policy` write it for you.
+  [More](docs/CUSTOMIZING.md#which-windows-open-maximized--confighyprwindow-policylocalconf).
 - **`~/.config/eww/local.yuck`** — which browser the Start menu launches.
 - **`config/eww/_local.scss`** — override the bar's **accent color and fonts**
   (reassign `$accent`/`$accent-tint`, set `$font-family`/`$font-size`). The

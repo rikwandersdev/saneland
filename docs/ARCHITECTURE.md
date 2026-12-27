@@ -548,6 +548,8 @@ opens small. `mod+m` sizes that window, and `mod+Alt+Shift+m`
 its windows are all real main windows, so with four of them open not one could
 ever be sized on open or remembered on close, because none is ever alone. A class
 listed as `multi` in the policy is treated as if every window were the only one.
+Terminals are listed too: they have no dialogs, and some (kitty) save their own
+window size, which after undocking is the external screen's.
 
 That exemption is why `popup` exists. A browser *does* have windows that aren't
 browsing windows wearing the same class — Picture-in-Picture, the bookmarks

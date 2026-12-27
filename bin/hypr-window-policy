@@ -10,7 +10,9 @@
 #   hypr-window-policy leave  [CLASS]     # never auto-maximize it
 #   hypr-window-policy never  [CLASS]     # don't touch it, don't remember it
 #   hypr-window-policy toggle [CLASS]     # always <-> leave  (bound to mod+Alt+m)
-#   hypr-window-policy forget [CLASS]     # drop its rule AND its remembered size
+#   hypr-window-policy multi  [CLASS]     # size EVERY window of it, not only the
+#                                         #   first; run it again to undo
+#   hypr-window-policy forget [CLASS]     # drop its rules AND its remembered size
 #   hypr-window-policy remember           # remember the FOCUSED window's exact
 #                                         #   size and position for its class
 #                                         #   (bound to mod+Alt+Shift+m)
@@ -29,7 +31,7 @@
 set -uo pipefail
 source "${HOME}/.local/bin/hypr-window-lib.sh"
 
-usage() { sed -n '3,24p' "$0" | sed 's/^#\s\?//'; }
+usage() { sed -n '3,30p' "$0" | sed 's/^#\s\?//'; }
 
 # Talk to whoever is listening: stdout on a terminal, swaync otherwise.
 say() {
@@ -65,12 +67,24 @@ EOF
 # Drop every rule for this exact class regex, then (unless verdict is empty)
 # insert the new one above the first surviving rule. awk does both in one
 # pass so a half-written file can't survive a crash between two edits.
+#
+#   write_rule VERDICT REGEX [KINDS]
+#
+# KINDS is the alternation of keywords that count as "a rule" here, so that a
+# class's verdict and its `multi` line are replaced independently.
 write_rule() {
-    local verdict=$1 re=$2 note=${3:-}
+    local verdict=$1 re=$2 kinds=${3:-always|leave|never}
     ensure_local
-    local tmp=$HYPR_POLICY_LOCAL.tmp
-    awk -v re="$re" -v verdict="$verdict" -v note="$note" '
-        function is_rule(l) { return l ~ /^[[:space:]]*(always|leave|never)[[:space:]]/ }
+    # The file itself, not a symlink to it: install.sh links it into place and
+    # docs/CUSTOMIZING.md suggests keeping it in a repo of your own, and an mv
+    # onto the link would leave a plain file there instead.
+    local file tmp
+    file=$(readlink -f "$HYPR_POLICY_LOCAL") || die "cannot resolve $HYPR_POLICY_LOCAL"
+    tmp=$file.tmp
+    # The regex goes through the environment: awk -v would eat its backslashes.
+    re=$re awk -v verdict="$verdict" -v kinds="$kinds" '
+        BEGIN { re = ENVIRON["re"] }
+        function is_rule(l) { return l ~ ("^[[:space:]]*(" kinds ")[[:space:]]") }
         {
             line = $0
             stripped = line
@@ -82,7 +96,7 @@ write_rule() {
                 sub(/[[:space:]]+$/, "", rest)
                 if (rest == re) next
                 if (!inserted && verdict != "") {
-                    printf "%-7s %s%s\n", verdict, re, note
+                    printf "%-7s %s\n", verdict, re
                     inserted = 1
                 }
             }
@@ -90,16 +104,44 @@ write_rule() {
         }
         END {
             if (!inserted && verdict != "")
-                printf "%-7s %s%s\n", verdict, re, note
+                printf "%-7s %s\n", verdict, re
         }
-    ' "$HYPR_POLICY_LOCAL" > "$tmp" && mv "$tmp" "$HYPR_POLICY_LOCAL"
+    ' "$file" > "$tmp" && mv "$tmp" "$file"
+}
+
+# hypr-max-on-open reads the policy afresh for every window, but lua/new-windows.lua
+# turns the `multi` and `never` lines into window rules when the config loads.
+reload_rules() { hyprctl reload >/dev/null 2>&1; }
+
+# Turn `multi` on for a class, or off again if it is on.
+toggle_multi() {
+    local class re hit
+    class=$(resolve_class "${1:-}") || exit 1
+    re=$(hypr_policy_regex "$class")
+    if hypr_class_is_multi "$class"; then
+        write_rule "" "$re" multi
+        # Still on: a broader pattern matches it, and there is no keyword that
+        # takes a class out of one.
+        if hit=$(hypr_policy_lookup multi "$class"); then
+            IFS=$'\t' read -r _ re hit <<<"$hit"
+            say "$class → still sized in every window, by \`multi $re\` in $hit"
+        else
+            say "$class → only its first window is sized"
+        fi
+    else
+        write_rule multi "$re" multi
+        say "$class → every window is sized, not only the first"
+    fi
+    reload_rules
 }
 
 set_verdict() {
-    local verdict=$1 class re
+    local verdict=$1 class re was
     class=$(resolve_class "${2:-}") || exit 1
     re=$(hypr_policy_regex "$class")
+    was=$(hypr_policy_for "$class")
     write_rule "$verdict" "$re"
+    [[ $was == never || $verdict == never ]] && reload_rules
     case $verdict in
         always) say "$class → maximize on open" ;;
         leave)  say "$class → opens at its own size" ;;
@@ -131,6 +173,7 @@ case $cmd in
             fi
         else
             printf 'windows  one at a time — sized only while it is the only window of its class\n'
+            printf '         (`hypr-window-policy multi` sizes every window of it)\n'
         fi
         geom=$(hypr_geom_file "$class")
         # One entry per monitor since v3 — print them all, so it's obvious why
@@ -155,6 +198,7 @@ case $cmd in
         printf '\n== anything unmatched: leave (opens at the size it asks for)\n'
         ;;
     always|leave|never) set_verdict "$cmd" "${2:-}" ;;
+    multi) toggle_multi "${2:-}" ;;
     toggle)
         class=$(resolve_class "${2:-}") || exit 1
         cur=$(hypr_policy_for "$class")
@@ -162,9 +206,10 @@ case $cmd in
         ;;
     forget)
         class=$(resolve_class "${2:-}") || exit 1
-        write_rule "" "$(hypr_policy_regex "$class")"
+        write_rule "" "$(hypr_policy_regex "$class")" 'always|leave|never|multi'
+        reload_rules
         rm -f "$(hypr_geom_file "$class")"
-        say "$class → forgotten (rule and remembered size)"
+        say "$class → forgotten (rules and remembered size)"
         ;;
     remember)
         # Record the focused window's geometry for its class, on the spot.
