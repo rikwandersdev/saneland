@@ -880,7 +880,8 @@ keeps a jittery click from counting as a drag.
 Dragging a taskbar button moves it along the row live: it takes the place of
 each button it passes over in the window order (`hypr-reorder-window onto`),
 which mod+Tab follows too. Dropping it on another screen's bar moves the window
-to the workspace showing there. Letting go away from a bar puts it back. eww's own
+to the workspace showing there, and dropping it at a screen's edge or corner snaps
+it as a title-bar drag would. Letting go anywhere else puts it back. eww's own
 drag and drop (`:dragvalue`/`:ondropped`) can't do it: its `:onclick` fires on
 the **press**, so picking up the focused window's button would minimize it, and
 its `for` loop rebuilds every button on each state change (any window's title),
@@ -907,6 +908,14 @@ own, while the window stays put. On the drop the script moves the cursor to wher
 it already is, which makes Hyprland look again at what is under it; the button
 there reports its hover, the guest takes its place, and only then the window
 moves. `hypr-max-on-open` refits a maximized or snapped one to the new screen.
+
+The edge zones, their ghost and the drop itself are `drag-restore.lua`'s
+(`ctx.drop_zones`), so that module has to load first. On the bar only the
+desktop's outer bottom corners are a zone, or a drag along the bar to the next
+screen would pass through some. The ghost waits for `taskbar-held`, which
+`taskbar-press.sh` leaves: a press on the clock is no window. The script then
+calls `taskbar_drop` (a Lua global) through `hyprctl eval`, once the button is
+back in its place.
 
 ## Workspace overview (hyprexpo)
 

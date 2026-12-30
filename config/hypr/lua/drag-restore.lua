@@ -208,8 +208,10 @@ local function zone_at_cursor()
     local vert  = (top or ((left or right) and near_t)) and "top"
                or (bottom or ((left or right) and near_b)) and "bottom" or nil
 
-    if horiz and vert then return { horiz = horiz, vert = vert, mon = m.name } end
-    if horiz then return { horiz = horiz, mon = m.name } end
+    -- outer: at a side with no other screen past it (taskbar-drag.lua).
+    local outer = (left and not shared(x0 - 1, c.y)) or (right and not shared(x1, c.y))
+    if horiz and vert then return { horiz = horiz, vert = vert, mon = m.name, outer = outer } end
+    if horiz then return { horiz = horiz, mon = m.name, outer = outer } end
     if top then return { max = true, mon = m.name } end
     return nil  -- the middle of the bottom edge
 end
@@ -231,7 +233,9 @@ end
 -- Put a dropped window into ZONE, on that zone's screen: maximize as mod+m
 -- does (hypr_set_max), or snap as mod+ctrl+h/j/k/l does (hypr_set_snap). The
 -- size it had while dragged is saved first, so mod+m, a double-click or the
--- next drag out of the zone takes it back to that.
+-- next drag out of the zone takes it back to that. A window dropped by its
+-- taskbar button (taskbar-drag.lua) can also still be maximized or snapped, on
+-- this screen or another, or minimized.
 local function drop(addr, zone)
     local w = hl.get_window("address:" .. addr)
     local m
@@ -240,12 +244,19 @@ local function drop(addr, zone)
     end
     if not w or not m then return end
     local win = "address:" .. addr
-    if w.monitor and w.monitor.name ~= m.name and m.active_workspace then
+    local tiled = false
+    if w.monitor then
+        local a = work_area(w.monitor)
+        tiled = tiled_shape(a, w.at.x - a.x, w.size.x, w.size.y)
+    end
+    local minimized = w.workspace and tostring(w.workspace.name):match("^special:min")
+    if (minimized or w.monitor and w.monitor.name ~= m.name) and m.active_workspace then
         hl.dispatch(hl.dsp.window.move({
             workspace = tostring(m.active_workspace.id), follow = false, window = win }))
+        w = hl.get_window(win) or w
     end
     local a = work_area(m)
-    if not tiled_shape(a, w.at.x - a.x, w.size.x, w.size.y) then
+    if not tiled and not tiled_shape(a, w.at.x - a.x, w.size.x, w.size.y) then
         save_unmax(addr, w.at.x, w.at.y, w.size.x, w.size.y)
     end
     local x, y, ww, hh, border, rounding
@@ -299,6 +310,9 @@ local function preview(zone)
     f:close()
     hl.exec_cmd(ctx.bin .. "hypr-snap-preview")
 end
+
+-- For taskbar-drag.lua, which drops windows into the same zones.
+ctx.drop_zones = { at_cursor = zone_at_cursor, preview = preview, drop = drop }
 
 -- While the button is down: { cands = {...}, ticks = n, dragging = addr|nil }.
 -- The timer finds the drag, then keeps the drop-zone ghost up to date; the

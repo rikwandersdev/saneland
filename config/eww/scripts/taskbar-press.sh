@@ -2,7 +2,8 @@
 #
 # A press on a taskbar button: act on it as a click, or as a drag that moves
 # the button to where it is dropped — along its row, or onto another screen's
-# bar, which moves the window to that screen.
+# bar, which moves the window to that screen, or to a screen's edge or corner,
+# which snaps the window there as dragging it by its title bar does.
 #
 #   taskbar-press.sh ADDR focus|minimize|restore
 #
@@ -45,6 +46,7 @@ GIVE_UP_S=65      # a little past taskbar-drag.lua's own limit
 HOVER_TRIES=15    # x POLL_S: how long a drop's target gets to report itself
 
 : > "$hover_file"
+: > "$run/taskbar-held"             # tells taskbar-drag.lua this is a window's button
 rm -f "$HYPR_TASKBAR_GUEST_FILE"    # in case an earlier drag was killed
 
 reorder="$HOME/.local/bin/hypr-reorder-window"
@@ -156,7 +158,7 @@ while (( SECONDS < GIVE_UP_S )); do
             show_on "$mon" "$home"
             [[ $mon == "$home" ]] && follow
             ;;
-        click|drop|cancel) break ;;
+        click|drop|snap|cancel) break ;;
     esac
     sleep "$POLL_S"
 done
@@ -184,6 +186,10 @@ case "$state" in
             sleep "$POLL_S"
             follow
         done
+        ;;
+    snap)
+        put_back
+        hyprctl eval "taskbar_drop('$addr')" >/dev/null
         ;;
     cancel|"") put_back ;;
 esac
