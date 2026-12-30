@@ -21,9 +21,9 @@ target=$(hypr_active_addr) || exit 0
 
 # Quarter snap: if the previous snap on this same window was a perpendicular
 # half (within 1.5s), combine into the matching corner. Otherwise apply a
-# normal half snap. State file stored under /tmp, cleared after a quarter so
+# normal half snap. State file in the runtime dir, cleared after a quarter so
 # subsequent snaps start fresh.
-state_file=/tmp/hypr-snap-state.${UID}
+state_file=${XDG_RUNTIME_DIR:-/tmp}/hypr-snap-state.${UID}
 now=$(date +%s%N)
 
 horiz=""; vert=""
@@ -35,7 +35,9 @@ esac
 
 if [[ -r $state_file ]]; then
     IFS=$'\t' read -r last_time last_side last_addr < "$state_file" 2>/dev/null || true
-    elapsed_ms=$(( (now - ${last_time:-0}) / 1000000 ))
+    # It goes into arithmetic, which bash evaluates: digits or nothing.
+    [[ ${last_time:-} =~ ^[0-9]+$ ]] || last_time=0
+    elapsed_ms=$(( (now - last_time) / 1000000 ))
     if (( elapsed_ms < 1500 )) && [[ ${last_addr:-} = "$target" ]]; then
         case "$last_side" in
             left|right) [[ -z $horiz ]] && horiz=$last_side ;;

@@ -64,7 +64,7 @@ if not uid then
     uid = p and p:read("*l")
     if p then p:close() end
 end
-local prev_file = "/tmp/hypr-window-prev-size." .. (uid or "")
+local prev_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/hypr-window-prev-size." .. (uid or "")
 
 -- Does window W carry tag T? A tag set by a rule reads back with a trailing `*`.
 local function has_tag(w, t)

@@ -414,7 +414,10 @@ hypr_apply_geom() {
 # every toggle — mod+m, the hyprbars double-click and button, and an app's own
 # titlebar double-click (hypr-max-on-open) — so whichever one maximized a
 # window, any other can take it back down.
-HYPR_PREV_SIZE_FILE=/tmp/hypr-window-prev-size.${UID}
+#
+# In the runtime dir, which only you can write to, not /tmp. drag-restore.lua
+# spells the same path out again: change both.
+HYPR_PREV_SIZE_FILE=${XDG_RUNTIME_DIR:-/tmp}/hypr-window-prev-size.${UID}
 
 # hypr_save_unmax ADDR X Y W H — remember ADDR's pre-maximize geometry.
 hypr_save_unmax() {

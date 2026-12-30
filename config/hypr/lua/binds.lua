@@ -221,7 +221,7 @@ bind(mod .. ", g", exec(bin .. "hypr-gather-windows"))
 -- Window state
 -- mod+M toggles maximize: first press fills work area, second press restores
 -- to whatever the window's size+position was right before the first press.
--- Per-window memory in /tmp/hypr-window-prev-size.$UID, shared with an app's own
+-- Per-window memory in $XDG_RUNTIME_DIR/hypr-window-prev-size.$UID, shared with an app's own
 -- titlebar double-click (hypr-max-on-open), so either can undo the other.
 bind(mod .. ", m", exec(bin .. "hypr-toggle-maximize"))
 -- mod+SHIFT+M is real fullscreen (bar-hiding). This DOES use fullscreen state
