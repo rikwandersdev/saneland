@@ -21,7 +21,9 @@
 #   }
 #
 # Windows are those on the monitor's active workspace, in the creation order
-# recorded in ~/.cache/hypr-window-order (append-on-open daemon).
+# recorded in ~/.cache/hypr-window-order (append-on-open daemon). The one
+# exception is a window whose button is being dragged over another screen's bar:
+# it is listed there instead (HYPR_TASKBAR_GUEST_FILE).
 
 set -uo pipefail
 # shellcheck source=/dev/null
@@ -69,7 +71,7 @@ if [[ ! -S $HYPR_EVENT_SOCK ]]; then
 fi
 
 emit() {
-    local active clients monitors order_json
+    local active clients monitors order_json guest="" guest_mon=""
 
     active=$(hypr_active_addr)
     clients=$(hyprctl -j clients 2>/dev/null) || clients='[]'
@@ -82,6 +84,8 @@ emit() {
     order_json=$(awk -F'\t' 'BEGIN{print "["} NR>1{print ","} {printf "{\"addr\":\"%s\"}", $2} END{print "]"}' "$state_file" 2>/dev/null)
     [[ -z $order_json ]] && order_json='[]'
 
+    { IFS=$'\t' read -r guest guest_mon < "$HYPR_TASKBAR_GUEST_FILE"; } 2>/dev/null
+
     # One state object per monitor (keyed by connector name). offset = rank*12,
     # so a monitor's local tags 1..12 are global workspaces off+1..off+12. The
     # bar opened with --arg mon=<name> reads hypr.monitors[mon]. `windows` is
@@ -92,7 +96,8 @@ emit() {
        --argjson order "$order_json" \
        --argjson icon_map "$icon_map_json" \
        --argjson per "$HYPR_WS_PER_MON" \
-       --arg active "$active" '
+       --arg active "$active" \
+       --arg guest "$guest" --arg guest_mon "$guest_mon" '
         ($clients | map({(.address): .}) | add // {}) as $by_addr
         # A minimized window sits on `special:min<tag>` (see hypr-minimize);
         # it still belongs to — and keeps visible — the tag it came from.
@@ -116,7 +121,8 @@ emit() {
                       windows: ($order | map(
                           ($by_addr[.addr] // null) as $c
                           | if $c == null then empty
-                            elif $c.workspace.id != $act and ($c | min_origin) != $act then empty
+                            elif $c.address == $guest and $m.name != $guest_mon then empty
+                            elif $c.address != $guest and $c.workspace.id != $act and ($c | min_origin) != $act then empty
                             else {
                               id: $c.address,
                               title: $c.title,

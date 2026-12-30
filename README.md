@@ -33,7 +33,8 @@ hyprexpo.
 
 - **eww bottom bar** replacing waybar — reactive, scriptable, themeable.
 - **Per-workspace taskbar** driven by a small window-order daemon, so window
-  order is stable (not reshuffled on focus); drag a button to move it.
+  order is stable (not reshuffled on focus); drag a button to move it, or onto
+  another screen's bar to move the window there.
 - **Systray with popups** for audio, network (wifi list + connect), bluetooth
   (paired devices, connect/disconnect), battery (health, profile, charge
   limit) and a

@@ -879,7 +879,8 @@ keeps a jittery click from counting as a drag.
 
 Dragging a taskbar button moves it along the row live: it takes the place of
 each button it passes over in the window order (`hypr-reorder-window onto`),
-which mod+Tab follows too. Letting go away from the bar puts it back. eww's own
+which mod+Tab follows too. Dropping it on another screen's bar moves the window
+to the workspace showing there. Letting go away from a bar puts it back. eww's own
 drag and drop (`:dragvalue`/`:ondropped`) can't do it: its `:onclick` fires on
 the **press**, so picking up the focused window's button would minimize it, and
 its `for` loop rebuilds every button on each state change (any window's title),
@@ -896,6 +897,16 @@ which ends a GTK drag midway. So three parts share it:
   `taskbar.yuck` therefore names `taskbar-dragging`, so that setting it rebuilds
   the row, and the hold goes with the pressed button. It looks redundant there
   (both arms are the same list) but live reordering depends on it.
+
+Another screen's bar gets no pointer events during the drag: Hyprland keeps the
+pointer on the pressed surface until the release, and a cursor warp or refocus
+doesn't change that. So `taskbar-drag.lua` reports which screen's bar the cursor
+is on, and over there the button is only listed at the end of the row: a "guest"
+(`HYPR_TASKBAR_GUEST_FILE`) that `hypr-state.sh` shows in that bar instead of its
+own, while the window stays put. On the drop the script moves the cursor to where
+it already is, which makes Hyprland look again at what is under it; the button
+there reports its hover, the guest takes its place, and only then the window
+moves. `hypr-max-on-open` refits a maximized or snapped one to the new screen.
 
 ## Workspace overview (hyprexpo)
 

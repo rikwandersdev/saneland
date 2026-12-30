@@ -1,17 +1,20 @@
 -- ~/.config/hypr/lua/taskbar-drag.lua
 --
 -- Tells the bar whether a press on it became a click or a drag, so taskbar
--- buttons can be dragged into another order. See "Dragging taskbar buttons" in
--- docs/ARCHITECTURE.md.
+-- buttons can be dragged into another order or onto another screen's bar. See
+-- "Dragging taskbar buttons" in docs/ARCHITECTURE.md.
 --
 -- eww only reports the press. So for every left press on a bar this writes how
 -- it goes on to STATE_FILE, where eww's taskbar-press.sh reads it:
 --
---   (no file)  the button is down and has not moved
---   drag       it is down and has moved DRAG_PX
---   click      let go without having moved that far
---   drop       let go after a drag, on the same screen's bar
---   cancel     let go after a drag, anywhere else
+--   (no file)      the button is down and has not moved
+--   drag MON HOME  it is down and has moved DRAG_PX
+--   click          let go without having moved that far
+--   drop MON HOME  let go after a drag, on a bar
+--   cancel         let go after a drag, anywhere else
+--
+-- HOME is the screen whose bar was pressed, MON the one whose bar the cursor is
+-- on, or was on last.
 --
 -- The press bind runs before the bar gets the press, so the previous press's
 -- answer is always gone by the time taskbar-press.sh looks.
@@ -24,7 +27,7 @@ local DRAG_PX    = 8      -- as binds:drag_threshold (settings.lua)
 local TICK_MS    = 30
 local GIVE_UP_MS = 60000  -- a lost release must not leave the timer running
 
-local held = nil   -- { x, y, mon, ticks, dragging } while a press on a bar lasts
+local held = nil   -- { x, y, home, mon, ticks, dragging } while a press on a bar lasts
 local timer
 
 local function write(state)
@@ -47,12 +50,15 @@ local function stop()
 end
 
 local function check_moved()
-    if held.dragging then return end
     local c = hl.get_cursor_pos()
-    if math.abs(c.x - held.x) >= DRAG_PX or math.abs(c.y - held.y) >= DRAG_PX then
-        held.dragging = true
-        write("drag")
+    local mon = bar_at_cursor(c) or held.mon
+    if held.dragging then
+        if mon == held.mon then return end
+    elseif math.abs(c.x - held.x) < DRAG_PX and math.abs(c.y - held.y) < DRAG_PX then
+        return
     end
+    held.dragging, held.mon = true, mon
+    write("drag " .. mon .. " " .. held.home)
 end
 
 local function guarded(fn)
@@ -82,7 +88,7 @@ hl.bind("mouse:272", guarded(function()
     local mon = bar_at_cursor(c)
     if not mon then return end
     os.remove(STATE_FILE)
-    held = { x = c.x, y = c.y, mon = mon, ticks = 0 }
+    held = { x = c.x, y = c.y, home = mon, mon = mon, ticks = 0 }
     timer:set_enabled(true)
 end), { ignore_mods = true, non_consuming = true })
 
@@ -92,5 +98,6 @@ hl.bind("mouse:272", guarded(function()
     local h = held
     stop()
     if not h.dragging then return write("click") end
-    write(bar_at_cursor(hl.get_cursor_pos()) == h.mon and "drop" or "cancel")
+    local mon = bar_at_cursor(hl.get_cursor_pos())
+    write(mon and "drop " .. mon .. " " .. h.home or "cancel")
 end), { ignore_mods = true, non_consuming = true, release = true })

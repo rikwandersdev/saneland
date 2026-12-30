@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 #
 # Reorder a window in its workspace's taskbar order: the focused one a step left
-# or right, or any one to the place of another (a taskbar button dropped there).
+# or right, or any one to the place of another (a taskbar button dropped there)
+# or to the end of the row.
 # Modifies ~/.cache/hypr-window-order — the hypr-state.sh emitter picks it
 # up on the next event tick (we touch the file to force an emit).
 #
 # Usage: hypr-reorder-window left|right
 #        hypr-reorder-window onto ADDR TARGET
+#        hypr-reorder-window last ADDR
 
 set -uo pipefail
 source "${HOME}/.local/bin/hypr-lib.sh"
 
-dir=${1:?Usage: $0 left|right|onto ADDR TARGET}
+dir=${1:?Usage: $0 left|right|onto ADDR TARGET|last ADDR}
 
 state=$HYPR_ORDER_FILE
 [[ ! -r $state ]] && exit 0
@@ -36,9 +38,17 @@ if [[ $dir == onto ]]; then
                 if (move && i == to && to > from) print line[from]
             }
         }' "$state" > "$tmpfile" && mv "$tmpfile" "$state"
-    # Redraw the bar without touching the focus, unlike the nudge below:
-    # hypr-state.sh listens for this event.
-    hypr_dispatch 'hl.dsp.event("window-order")'
+    hypr_taskbar_redraw
+    exit 0
+fi
+
+# The end of the file is the end of whichever row the window is in.
+if [[ $dir == last ]]; then
+    addr=${2:?missing window address}
+    tmpfile=$(mktemp)
+    awk -F'\t' -v a="$addr" '$2 == a { l = $0; next } { print } END { if (l) print l }' \
+        "$state" > "$tmpfile" && mv "$tmpfile" "$state"
+    hypr_taskbar_redraw
     exit 0
 fi
 

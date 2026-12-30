@@ -27,7 +27,8 @@
 ;; (from hypr-window-order). Click focuses the window; clicking the one that
 ;; already has focus minimizes it, and clicking a minimized one (listed dimmed,
 ;; see hypr-minimize) restores it — so repeated clicks on a button toggle its
-;; window, as on other desktops. Dragging a button moves it along the row.
+;; window, as on other desktops. Dragging a button moves it along the row,
+;; or onto another screen's bar, which moves the window there.
 ;; App icon comes from
 ;; the GTK icon theme using app_id as the icon name; the title text is
 ;; shown next to it, truncated.

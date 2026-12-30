@@ -35,6 +35,11 @@ HYPR_WS_PER_MON=12
 # hypr-reorder-window; read by hypr-cycle-maximize and eww's hypr-state.sh.
 HYPR_ORDER_FILE=${XDG_CACHE_HOME:-$HOME/.cache}/hypr-window-order
 
+# While a taskbar button is dragged over ANOTHER screen's bar: `ADDRESS<TAB>MON`,
+# the window and the screen whose bar shows it meanwhile. Written by eww's
+# taskbar-press.sh, read by hypr-state.sh; absent otherwise.
+HYPR_TASKBAR_GUEST_FILE=${XDG_RUNTIME_DIR:-/tmp}/taskbar-guest
+
 # ---------------------------------------------------------------------------
 # hyprctl one-liners
 # ---------------------------------------------------------------------------
@@ -45,6 +50,10 @@ hypr_dispatch() { hyprctl dispatch "$1" >/dev/null; }
 
 hypr_focus_window()  { hypr_dispatch "hl.dsp.focus({ window = \"address:$1\" })"; }
 hypr_focus_monitor() { hypr_dispatch "hl.dsp.focus({ monitor = \"$1\" })"; }
+
+# hypr_taskbar_redraw — have hypr-state.sh, which listens for this event, emit
+# again, without touching the focus.
+hypr_taskbar_redraw() { hypr_dispatch 'hl.dsp.event("window-order")'; }
 
 # hypr_active_addr — print the focused window's address. Returns 1 (printing
 # nothing) when no window is focused, which is a normal state here: an empty
