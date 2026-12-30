@@ -27,7 +27,8 @@
 ;; (from hypr-window-order). Click focuses the window; clicking the one that
 ;; already has focus minimizes it, and clicking a minimized one (listed dimmed,
 ;; see hypr-minimize) restores it — so repeated clicks on a button toggle its
-;; window, as on other desktops. App icon comes from
+;; window, as on other desktops. Dragging a button moves it along the row.
+;; App icon comes from
 ;; the GTK icon theme using app_id as the icon name; the title text is
 ;; shown next to it, truncated.
 ;;
@@ -43,25 +44,30 @@
   ;; symmetry. Side benefit: wider buttons let more of each title show.
   (eventbox :hexpand true :onscroll "~/.config/eww/scripts/hypr-scroll.sh window {}"
     (box :class "taskbar" :orientation "h" :space-evenly false :spacing 0 :hexpand true
-      (for w in {m.windows}
-        (button :visible {w.on_tag}
-                :hexpand true
-                :class {(w.focused ? "task active" : "task")
-                        + (w.minimized ? " minimized" : "")
-                        + (scroll-switching == "true" ? " no-hover" : "")}
-                :tooltip "${w.title}"
-                ;; focuswindow on a minimized window would pop its whole hidden
-                ;; special workspace open instead of bringing it back.
-                :onclick {w.minimized
-                          ? "~/.local/bin/hypr-minimize restore ${w.id}"
-                          : w.focused
-                          ? "~/.local/bin/hypr-minimize ${w.id}"
-                          : "hyprctl dispatch 'hl.dsp.focus({ window = [[address:${w.id}]] })'"}
-          (box :orientation "h" :space-evenly false :spacing 6
-            (image :icon "${w.icon}" :image-width 16 :image-height 16)
-            ;; No :limit-width — that capped the label at a fixed char count,
-            ;; so a wide button still ellipsized early. :truncate alone lets
-            ;; GTK ellipsize against the button's actual allocated width, so
-            ;; each window shows as much of its title as physically fits.
-            (label :text "${w.title}"
-                   :truncate true)))))))
+      ;; Both arms are the same list: naming taskbar-dragging makes eww rebuild
+      ;; the buttons when a drag starts, which frees the pointer from the pressed
+      ;; one so the others see it pass over them (taskbar-press.sh).
+      (for w in {taskbar-dragging == "" ? m.windows : m.windows}
+        ;; Press, drag and drop: see taskbar-press.sh. A click acts when the
+        ;; mouse button comes UP, so a drag doesn't focus or minimize anything.
+        ;; The & matters: eww kills a command that runs longer than 200ms.
+        (eventbox :visible {w.on_tag}
+                  :hexpand true
+                  :onhover "echo ${w.id} > \"\${XDG_RUNTIME_DIR:-/tmp}/taskbar-hover\""
+          (button :hexpand true
+                  :class {(w.focused ? "task active" : "task")
+                          + (w.minimized ? " minimized" : "")
+                          + (taskbar-dragging == "" ? "" : taskbar-dragging == w.id ? " dragging" : " aside")
+                          + (scroll-switching == "true" || taskbar-dragging != "" ? " no-hover" : "")}
+                  :tooltip {taskbar-dragging == "" ? w.title : ""}
+                  ;; focuswindow on a minimized window would pop its whole hidden
+                  ;; special workspace open instead of bringing it back.
+                  :onclick "~/.config/eww/scripts/taskbar-press.sh ${w.id} ${w.minimized ? 'restore' : w.focused ? 'minimize' : 'focus'} &"
+            (box :orientation "h" :space-evenly false :spacing 6
+              (image :icon "${w.icon}" :image-width 16 :image-height 16)
+              ;; No :limit-width — that capped the label at a fixed char count,
+              ;; so a wide button still ellipsized early. :truncate alone lets
+              ;; GTK ellipsize against the button's actual allocated width, so
+              ;; each window shows as much of its title as physically fits.
+              (label :text "${w.title}"
+                     :truncate true))))))))

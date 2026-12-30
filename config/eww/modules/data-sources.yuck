@@ -189,6 +189,10 @@
 ;; during a switch only the moving active highlight shows.
 (defvar scroll-switching "false")
 
+;; Address of the window whose taskbar button is being dragged, or "". Set by
+;; taskbar-press.sh; the button is drawn as picked up while it lasts.
+(defvar taskbar-dragging "")
+
 ;; Pending destructive start-menu action ("poweroff"/"reboot"/"suspend"/
 ;; "logout"), or "" when none. Clicking one of those power buttons arms
 ;; this instead of acting immediately; the inline confirm bar then runs

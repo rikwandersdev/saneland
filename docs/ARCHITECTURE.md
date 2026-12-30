@@ -9,7 +9,7 @@ that cost real debugging time.
   modules share (paths, the `v` variables table, the tag keys, the recorded
   monitor rules) and runs them in order from **`config/hypr/lua/`**:
   `settings` → `autostart` → `rules` → `new-windows` → *(your `local.lua`)* →
-  `lid` → `screen-power` → `keep-view` → `binds` → `drag-restore` → `plugins`. Each module is run through `pcall`, and errors
+  `lid` → `screen-power` → `keep-view` → `binds` → `drag-restore` → `taskbar-drag` → `plugins`. Each module is run through `pcall`, and errors
   are raised together at the end, so a typo in one file reaches the
   config-error banner without costing you the keybinds in another. A module
   missing from `~/.config/hypr/lua/` (a per-file overlay install that hasn't
@@ -874,6 +874,28 @@ here maximize and snap are geometries on floating windows, so it is rebuilt.
 Snapping now remembers the free size it came from (`hypr_save_unmax_if_free`),
 so a snapped window has something to go back to. `binds:drag_threshold = 8`
 keeps a jittery click from counting as a drag.
+
+## Dragging taskbar buttons
+
+Dragging a taskbar button moves it along the row live: it takes the place of
+each button it passes over in the window order (`hypr-reorder-window onto`),
+which mod+Tab follows too. Letting go away from the bar puts it back. eww's own
+drag and drop (`:dragvalue`/`:ondropped`) can't do it: its `:onclick` fires on
+the **press**, so picking up the focused window's button would minimize it, and
+its `for` loop rebuilds every button on each state change (any window's title),
+which ends a GTK drag midway. So three parts share it:
+
+- `config/hypr/lua/taskbar-drag.lua` watches `mouse:272` and writes how a press
+  on a bar ends (click, drop, cancel) to `taskbar-press` in the runtime dir.
+  Without that module, taskbar clicks do nothing.
+- `config/eww/scripts/taskbar-press.sh`, the buttons' `:onclick`, waits for that
+  answer. Clicks therefore act on the release.
+- Each button's `:onhover` records its window in `taskbar-hover`, which is how
+  the script knows what the pointer is over. GTK holds the pointer on a pressed
+  button until the release, which would silence the others; the `for` in
+  `taskbar.yuck` therefore names `taskbar-dragging`, so that setting it rebuilds
+  the row, and the hold goes with the pressed button. It looks redundant there
+  (both arms are the same list) but live reordering depends on it.
 
 ## Workspace overview (hyprexpo)
 

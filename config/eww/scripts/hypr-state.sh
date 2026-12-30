@@ -148,6 +148,6 @@ hypr_events_open
 
 while IFS= read -r line <&3; do
     case "$line" in
-        openwindow*|closewindow*|movewindow*|activewindow*|workspace*|moveworkspace*|focusedmon*|renameworkspace*|windowtitle*) emit ;;
+        openwindow*|closewindow*|movewindow*|activewindow*|workspace*|moveworkspace*|focusedmon*|renameworkspace*|windowtitle*|"custom>>window-order"*) emit ;;
     esac
 done

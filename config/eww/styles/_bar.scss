@@ -76,6 +76,15 @@
 .task.minimized > box {
     opacity: 0.45;
 }
+// A drag along the row (taskbar-press.sh): the picked-up button gets a solid
+// fill with an accent line on top, and the others step back.
+.task.dragging {
+    background-color: $bg-secondary;
+    background-image: linear-gradient(to bottom, $accent 2px, rgba($accent, 0.18) 2px);
+}
+.task.aside > box {
+    opacity: 0.5;
+}
 
 // Hover: the same soft glow as .active but with a fainter fill, on every
 // interactive bar cell. :not(.active) so hovering an already-active cell keeps

@@ -190,6 +190,7 @@ module("screen-power")
 module("keep-view")
 module("binds")
 module("drag-restore")
+module("taskbar-drag")
 module("plugins")
 
 -- Errors from the files source() loaded, raised now that everything else is
