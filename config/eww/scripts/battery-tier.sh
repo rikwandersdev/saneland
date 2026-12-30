@@ -6,9 +6,11 @@
 # "charging" (green) means current is actually going in. Plugged in but
 # held at the charge limit, or full, is the normal colour: with a limit on,
 # "plugged in and above 80%" (what green used to mean) may never happen,
-# and green while nothing charges would say the wrong thing. A low battery
-# that's charging is green too; one that's plugged in and NOT charging (a
-# charger that can't keep up) keeps its low/warning/critical colour.
+# and green while nothing charges would say the wrong thing. A battery at
+# <=30 that's charging is "low" (amber) however empty it is: on its way up,
+# but not fine yet, and never more alarming than the same level unplugged.
+# One that's plugged in and NOT charging (a charger that can't keep up)
+# keeps its low/warning/critical colour.
 #
 # Single source of truth for the charging / <=10 / <=20 / <=30 cascade
 # that four widget classes share — the systray cell plus the popup icon,
@@ -30,7 +32,10 @@ while true; do
     status=$(cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -1)
 
     if   [[ -z $cap ]];                            then tier=""
-    elif [[ $ac == 1 && $status == Charging ]];     then tier="charging"
+    elif [[ $ac == 1 && $status == Charging ]]; then
+        if (( cap <= 30 ));                         then tier="low"
+        else                                             tier="charging"
+        fi
     elif (( cap <= 10 ));                           then tier="critical"
     elif (( cap <= 20 ));                           then tier="warning"
     elif (( cap <= 30 ));                           then tier="low"

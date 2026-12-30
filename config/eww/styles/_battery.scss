@@ -30,8 +30,8 @@
 // stepped by level (when on battery) — same scheme as the systray
 // widget, just bigger to pair with the 22px percent label. Tier
 // classes mirror the percent label's so icon + number read as one
-// unit (default $fg, then yellow/orange/red as the battery drains
-// even while charging). The rotation nudge mirrors `.battery-icon.rotated`
+// unit (yellow/orange/red as the battery drains; charging is green, or
+// yellow up to 30%). The rotation nudge mirrors `.battery-icon.rotated`
 // in the systray widget: GtkLabel's rotated bounding box sits visually
 // high and wide, so we pull it back into line with the percent.
 .battery-popup-icon {
