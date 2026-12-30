@@ -106,7 +106,12 @@ sources=$(pactl -f json list sources 2>/dev/null | jq --arg d "$default_source" 
 # first poll lands instead of a blank box. This script only ever emits real
 # output, so the flag is always true here.
 #
+# name_sh / card_sh are name and card quoted for a shell, which is what the
+# row's :onclick takes: a device names itself, so its name is not ours to trust
+# inside a command line.
+#
 # Live sinks sort before profiles: what exists now is what you most likely want
 # to pick, and profile rows are the "route somewhere else" escape hatch.
 jq -n --argjson sinks "$sinks" --argjson profiles "$profiles" --argjson sources "$sources" \
-  '{outputs: ($sinks + $profiles), sources: $sources, loaded: true}'
+  'def sh: map(. + {name_sh: (.name | @sh), card_sh: (.card | @sh)});
+   {outputs: ($sinks + $profiles | sh), sources: ($sources | sh), loaded: true}'

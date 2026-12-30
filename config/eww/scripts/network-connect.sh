@@ -31,19 +31,21 @@ marker=$state_dir/$my_hash
 clear_other_markers "$state_dir" "$my_hash"
 
 # Look up SSID's current state.
-active=false
-in_use=$(nmcli -t -f IN-USE,SSID device wifi list 2>/dev/null \
-    | awk -F: -v s="$ssid" '$2==s && $1=="*" {print "yes"; exit}')
-[[ $in_use == yes ]] && active=true
+# The name is read last and unescaped (nm_unescape, network-lib.sh), so an SSID
+# with a colon in it matches itself. Security is the first listed AP's.
+active=false found=false security=""
+while IFS=':' read -r in_use sec name; do
+    nm_unescape "$name"
+    [[ $REPLY == "$ssid" ]] || continue
+    [[ $in_use == "*" ]] && active=true
+    $found || { security=$sec; found=true; }
+done < <(nmcli -t -f IN-USE,SECURITY,SSID device wifi list 2>/dev/null)
 
 saved=false
-if nmcli -t -f NAME,TYPE connection show 2>/dev/null \
-    | grep -qxF "${ssid}:802-11-wireless"; then
-    saved=true
-fi
-
-security=$(nmcli -t -f SSID,SECURITY device wifi list 2>/dev/null \
-    | awk -F: -v s="$ssid" '$1==s {print $2; exit}')
+while IFS=':' read -r type name; do
+    nm_unescape "$name"
+    [[ $type == 802-11-wireless && $REPLY == "$ssid" ]] && { saved=true; break; }
+done < <(nmcli -t -f TYPE,NAME connection show 2>/dev/null)
 
 # Decide what to run.
 if $active; then

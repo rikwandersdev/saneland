@@ -19,6 +19,19 @@ net_pending_file=$runtime/network-wifi-pending
 net_wifi_state_dir=$runtime/network-wifi-state
 net_popup_open_file=$runtime/eww-network-popup-open
 
+# nm_unescape S — undo `nmcli -t` escaping (`\:` and `\\`) into REPLY.
+#
+# An SSID is whatever a stranger's access point says it is, colons included, so
+# every `nmcli -t` read here asks for the free-text field LAST: `read` then
+# hands it the whole remainder and a colon in it can't spill into the fields
+# after it. (That spill once put SSID text into a numeric comparison, which
+# bash evaluates, `$(...)` and all.) In that remainder every colon is escaped,
+# so replacing `\:` first can't misread one half of a `\\`.
+nm_unescape() {
+    REPLY=${1//\\:/:}
+    REPLY=${REPLY//\\\\/\\}
+}
+
 # SSIDs can contain any byte (including `/`); hash for safe filenames.
 ssid_hash() { printf '%s' "$1" | sha1sum | cut -c1-16; }
 

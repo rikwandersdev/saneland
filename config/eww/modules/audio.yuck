@@ -59,7 +59,7 @@
 ;; audio-devices.sh.
 (defwidget audio-popup-row [device]
   (device-row :state "" :active {device.default} :name {device.description}
-              :onclick "~/.config/eww/scripts/audio-set-default.sh ${device.kind} '${device.name}' '${device.card}'"
+              :onclick "~/.config/eww/scripts/audio-set-default.sh ${device.kind} ${device.name_sh} ${device.card_sh}"
               :trailing-icon "" :trailing-class "" :trailing-tooltip ""))
 
 ;; One audio category: title, its volume slider, then its device picker. The

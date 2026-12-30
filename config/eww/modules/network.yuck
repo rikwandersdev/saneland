@@ -68,7 +68,9 @@
 ;; connect action, and the trailing padlock (closed = secured, open = not).
 (defwidget network-popup-network [net]
   (device-row :state {net.state} :active {net.active} :name {net.ssid}
-              :onclick "~/.config/eww/scripts/network-connect.sh '${net.ssid}'"
+              ;; ssid_sh is the SSID quoted for a shell by network-state.sh.
+              ;; Never '${net.ssid}': a network can name itself with a quote in it.
+              :onclick "~/.config/eww/scripts/network-connect.sh ${net.ssid_sh}"
               :trailing-icon {net.secured ? "" : ""}
               :trailing-class {net.secured ? "network-lock" : "network-lock open"}
               :trailing-tooltip {net.secured ? "Password protected" : "Open network"}))

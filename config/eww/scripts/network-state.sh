@@ -9,7 +9,7 @@
 #     "ethernet_connected": bool,
 #     "connected_ssid": "",
 #     "networks": [
-#       {ssid, signal, secured, saved, active, state}
+#       {ssid, ssid_sh, signal, secured, saved, active, state}
 #     ]
 #   }
 #
@@ -39,12 +39,13 @@ emit() {
     [[ $wifi_enabled == enabled ]] && wifi_enabled_bool=true || wifi_enabled_bool=false
 
     # Active connections — find current SSID and ethernet status.
-    while IFS=':' read -r name type _; do
+    while IFS=':' read -r type _ name; do
+        nm_unescape "$name"; name=$REPLY
         case $type in
             802-11-wireless) connected_ssid=$name; [[ $kind == none ]] && kind=wifi ;;
             802-3-ethernet)  ethernet_connected=true; kind=ethernet ;;
         esac
-    done < <(nmcli -t -f NAME,TYPE,DEVICE connection show --active 2>/dev/null)
+    done < <(nmcli -t -f TYPE,DEVICE,NAME connection show --active 2>/dev/null)
 
     # Wifi transitioning: pending file from network-toggle-wifi.sh. Min 1500ms
     # hold — wifi radio flips much faster than a bluetooth adapter spinning
@@ -76,20 +77,25 @@ emit() {
         # recently-used first. NM stores this in connection.timestamp;
         # we read it terse so the parse is split-on-`:`.
         declare -A saved_ts
-        while IFS=':' read -r name ts type; do
+        while IFS=':' read -r ts type name; do
             [[ $type == "802-11-wireless" ]] || continue
-            saved_ts[$name]=${ts:-0}
-        done < <(nmcli -t -f NAME,TIMESTAMP,TYPE connection show 2>/dev/null)
+            [[ $ts =~ ^[0-9]+$ ]] || ts=0
+            nm_unescape "$name"
+            saved_ts[$REPLY]=$ts
+        done < <(nmcli -t -f TIMESTAMP,TYPE,NAME connection show 2>/dev/null)
 
         declare -A best_signal best_security best_inuse
-        while IFS=':' read -r ssid signal security in_use; do
+        # SSID last and signal checked: see nm_unescape in network-lib.sh.
+        while IFS=':' read -r signal security in_use ssid; do
             [[ -z $ssid ]] && continue
+            [[ $signal =~ ^[0-9]+$ ]] || continue
+            nm_unescape "$ssid"; ssid=$REPLY
             if [[ -z ${best_signal[$ssid]:-} || $signal -gt ${best_signal[$ssid]} ]]; then
                 best_signal[$ssid]=$signal
                 best_security[$ssid]=$security
                 best_inuse[$ssid]=$in_use
             fi
-        done < <(nmcli -t -f SSID,SIGNAL,SECURITY,IN-USE device wifi list 2>/dev/null)
+        done < <(nmcli -t -f SIGNAL,SECURITY,IN-USE,SSID device wifi list 2>/dev/null)
 
         for ssid in "${!best_signal[@]}"; do
             local signal=${best_signal[$ssid]}
@@ -142,8 +148,8 @@ emit() {
                 --argjson ac "$active" \
                 --argjson tsj "$ts" \
                 --arg st "$net_state" \
-                '{ssid:$s, signal:$sig, secured:$sec, saved:$sv, active:$ac,
-                  timestamp:$tsj, state:$st}')")
+                '{ssid:$s, ssid_sh:($s|@sh), signal:$sig, secured:$sec, saved:$sv,
+                  active:$ac, timestamp:$tsj, state:$st}')")
         done
         # Sort key tuple: active first (group 0), then saved-but-not-
         # active by most-recently-used (group 1, sorted -timestamp),
