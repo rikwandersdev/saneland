@@ -56,6 +56,8 @@ hyprexpo.
 - **Windows that reopen where you left them** — each app comes back at its last
   size and position on that screen (KWin-style), and a per-app policy decides
   which ones open maximized (`mod+Alt+m` flips it for the focused window).
+  Firefox-based browsers get every window back on its own screen and workspace
+  when they restore a session, also from the menu.
 - **Window drags like GNOME or Windows** — drag a maximized or snapped window
   to restore it, drop one at a screen edge or corner to maximize it or snap it
   to a half or quarter, with a ghost showing where it will land.

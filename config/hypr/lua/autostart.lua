@@ -49,6 +49,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hyprsunset -t 4500")
     hl.exec_cmd(bin .. "hypr-raise-focused")            -- raise focused window to top of floating z-order
     hl.exec_cmd(bin .. "hypr-max-on-open")              -- resize new non-dialog windows to work area
+    hl.exec_cmd(bin .. 'hypr-session-windows 2>>"${XDG_RUNTIME_DIR:-/tmp}/hypr-session-windows.log"')  -- put a browser's restored windows back where they were
     hl.exec_cmd(bin .. "hypr-window-order")             -- track window creation order (for mod+Tab cycle)
     hl.exec_cmd(bin .. "hypr-alttab-daemon")            -- MRU window stack for ALT+Tab
     hl.exec_cmd(bin .. "hypr-keep-screen-focus")        -- stay on a screen whose last window just closed

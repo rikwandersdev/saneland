@@ -719,6 +719,48 @@ because Hyprland posts `movewindow` from the one function that reassigns a
 window's workspace, so dragging a window across the monitor boundary goes
 through it too.
 
+
+## Putting a browser's windows back
+
+One geometry per class can't say which of five browser windows was where, so
+browsers get a second memory: `bin/hypr-session-windows` records every window of
+a class marked `session` in `window-policy.conf` (its screen, workspace,
+position and size), and puts a window back when the browser restores it.
+
+**How it knows.** Nothing announces a restore, and it can happen an hour after
+startup, from the History menu. But a Firefox-family browser gives a restored
+window the saved title of its active tab before the page loads. Measured on
+Waterfox 6.7.6: 0.1-0.5s after the window maps, up to 1.8s at startup. So a
+window that takes the title of a closed window *is* that window. The proper
+answer is the `xdg-session-management` protocol, where the browser says which
+window it is restoring, but Hyprland doesn't implement it (0.57.2).
+
+**What keeps it from moving the wrong window.** You can also browse to a page
+whose title is on record. So the window must have only just opened, or another
+window of the same browser must match a record within a few seconds, which makes
+it a restore of several windows. The second rule is the one that catches the
+blank window you already had open: a restore from the menu fills that one
+instead of opening a new one. Known limits:
+
+- One window, restored from the menu into a window that is already open, stays
+  where it is: it looks the same as browsing there.
+- Two windows with the same title can swap places.
+- A page opened in a new window goes to where a closed window with that title
+  was, if it loads within a second.
+
+**Titles stay private.** The state file
+(`~/.local/state/saneland/session-windows.json`) holds hashes of titles, never
+the titles, and private windows aren't recorded. Unread counters like `(3)` are
+dropped before hashing.
+
+**Moving it** is `bin/hypr-place-window`. The screen goes by its description,
+because a dock renames connectors. If it isn't connected, the window goes to the
+same tag of the screen it is on, its rectangle re-read by `reanchor_axis`. It
+claims the window first (`hypr_claim_geometry`), so that `hypr-max-on-open`
+doesn't give it the class's size at the same time.
+
+`HYPR_SESSION_DEBUG=1 hypr-session-windows` logs every decision.
+
 ## Zoom: why super+scroll needed two different mechanisms
 
 The magnifier (`hypr-zoom`, super+scroll) drives Hyprland's own

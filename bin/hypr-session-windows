@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+#
+# Puts a browser's windows back where they were when the browser restores them:
+# each on its own screen and workspace, at its own position and size.
+#
+# hypr-max-on-open remembers ONE geometry per class and screen, which says
+# nothing about which of five browser windows was where. And nothing announces a
+# restore: it happens at startup, or an hour later from the History menu. What
+# gives a restored window away is its TITLE. A Firefox-family browser gives it
+# the saved title of its active tab right away, before the page loads (measured
+# on Waterfox 6.7.6: ~0.15s after the window maps, a few tenths more at
+# startup), and Hyprland reports every title change.
+#
+# So: keep a record of every browser window (title, screen, workspace,
+# geometry). When the window closes the record stays, and when a window takes
+# the title of a closed record it is that window, and is put back there. Only
+# for classes marked `session` in window-policy.conf.
+#
+# WHICH WINDOWS MAY BE MOVED. Browsing to a page whose title happens to be on
+# record must not make the window under your hands jump away, so a matching
+# title alone is not enough. One of these has to hold as well:
+#
+#   - the window only just opened (SOLO_AGE; longer for the first window of a
+#     browser that is still starting), faster than you could have typed an
+#     address into it: a restored session, or "reopen closed window"
+#   - another window of the same browser matched a record of its own at about
+#     the same time (BURST), and one of the two is new: a restore of several
+#     windows. This is what recognises the window that was already open, blank
+#     or showing your home page, which a restore from the menu fills instead
+#     of opening a new one.
+#
+# The case given up on: a session of ONE window, restored from the menu into
+# the window already open. That looks exactly like browsing there.
+#
+# Titles are what you were reading, so they are never written down or logged:
+# the state file holds hashes, and private windows aren't recorded at all.
+# Counters are dropped first, so "(3) Chat" still matches "Chat".
+#
+# A browser saves its session every 15s, so after a crash it can come back on a
+# tab you had already left: the titles a window had in its last RECENT seconds
+# match too, after the exact ones.
+#
+# Positions are not recorded while a monitor is coming or going, nor for a
+# window in real fullscreen: that isn't where you put it. hypr-place-window
+# does the moving, including what to do when the screen isn't there any more.
+#
+# State: ~/.local/state/saneland/session-windows.json (mode 600).
+# Set HYPR_SESSION_DEBUG=1 to log every decision.
+
+import hashlib
+import json
+import os
+import re
+import select
+import socket
+import subprocess
+import sys
+import time
+
+SOLO_AGE = 1.0          # s after opening in which a match counts by itself
+SOLO_AGE_FIRST = 3.0    # same, for the first window of a browser process
+NEW_AGE = 15.0          # s a window counts as new for a burst
+BURST = 4.0             # s between two matches of one restore
+RECENT = 60.0           # s a title stays usable after the window moved on
+POLL = 2.0              # s between looks at where the windows are
+SETTLE = 5.0            # s after a monitor change in which positions don't count
+KEEP_DAYS = 30
+KEEP_CLOSED = 60
+
+DEBUG = os.environ.get("HYPR_SESSION_DEBUG") == "1"
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or f"{HOME}/.config"
+STATE = (os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state") + "/saneland/session-windows.json"
+PLACE = f"{HOME}/.local/bin/hypr-place-window"
+
+# Pages that are no particular window: matching these would send every new
+# window to where the last blank one was.
+BLANK_PAGES = {"", "new tab", "about:blank", "restore session", "untitled", "private browsing"}
+COUNTER = re.compile(r"\(\d[\d.,]*\+?\)")
+POSIX_CLASSES = {
+    "[:alnum:]": "a-zA-Z0-9", "[:alpha:]": "a-zA-Z", "[:digit:]": "0-9",
+    "[:space:]": r"\s", "[:lower:]": "a-z", "[:upper:]": "A-Z",
+}
+
+
+def debug(*args):
+    if DEBUG:
+        print(f"{time.time():.3f}", *args, file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Hyprland
+# ---------------------------------------------------------------------------
+def socket_dir():
+    his = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not his:
+        sys.exit("hypr-session-windows: HYPRLAND_INSTANCE_SIGNATURE not set")
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return f"{runtime}/hypr/{his}"
+
+
+SOCKETS = socket_dir()
+
+
+def query(what):
+    """`hyprctl -j WHAT` over the socket, without starting a process for it
+    every POLL. None if Hyprland doesn't answer."""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            s.connect(f"{SOCKETS}/.socket.sock")
+            s.sendall(f"j/{what}".encode())
+            data = b""
+            while chunk := s.recv(65536):
+                data += chunk
+        return json.loads(data)
+    except (OSError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Policy and titles
+# ---------------------------------------------------------------------------
+def load_policy():
+    """The `session` and `popup` regexes of window-policy.conf, read the way
+    hypr_policy_lookup reads them."""
+    rules = {"session": [], "popup": []}
+    for name in ("window-policy.local.conf", "window-policy.conf"):
+        try:
+            lines = open(f"{CONFIG}/hypr/{name}", encoding="utf-8").read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            m = re.match(r"\s*([a-z]+)\s+(.*\S)", re.sub(r"\s#.*$", "", line))
+            if not m or m[1] not in rules:
+                continue
+            pattern = m[2]
+            for posix, plain in POSIX_CLASSES.items():
+                pattern = pattern.replace(posix, plain)
+            try:
+                rules[m[1]].append(re.compile(pattern))
+            except re.error as e:
+                print(f"hypr-session-windows: {name}: {m[2]}: {e}", file=sys.stderr)
+    return rules
+
+
+def title_key(title, app_title, popups):
+    """A hash of the page in a browsing window's title, or None if the window
+    shows no page, or isn't a browsing window.
+
+    APP_TITLE is what the window was called as it mapped, which is the bare name
+    of the browser. A browsing window's title ends in that name ("Page —
+    Waterfox"); Picture-in-Picture and the Library don't have it."""
+    if not app_title or not title.endswith(app_title) or "Private Browsing" in title:
+        return None
+    if any(p.search(title) for p in popups):
+        return None
+    page = title[: -len(app_title)].rstrip(" -–—")
+    page = " ".join(COUNTER.sub(" ", page).split())
+    if page.lower() in BLANK_PAGES:
+        return None
+    return hashlib.sha256(page.encode()).hexdigest()[:24]
+
+
+# ---------------------------------------------------------------------------
+# Records
+# ---------------------------------------------------------------------------
+class Window:
+    """An open browser window. RECORD is what gets written down, a dict:
+
+    class, titles [[key, left], ...] newest first (left: when the window moved
+    on from that title, 0 for the current one), place (see place_of), closed (0
+    while it is open) and address/pid, which say whether it is still open when
+    the daemon starts again."""
+
+    def __init__(self, client, opened, first):
+        self.addr = client["address"]
+        self.app_title = client.get("initialTitle") or ""
+        self.pid = client["pid"]
+        self.opened = opened
+        self.first = first              # the first window of its process
+        self.match = None               # (record, when): title is on record
+        self.restored = False           # was put back; never moved twice
+        self.record = {
+            "class": client["class"], "titles": [], "place": None,
+            "closed": 0, "address": self.addr, "pid": self.pid,
+        }
+
+
+def place_of(client, monitors):
+    """Where CLIENT is, or None if that isn't a place to go back to. The
+    geometry is relative to the screen's work area, as in hypr-window-lib.sh, and
+    left out for a window whose size isn't its own."""
+    monitor = monitors.get(client["monitor"])
+    workspace = client["workspace"]
+    ws = workspace["id"]
+    minimized = re.fullmatch(r"special:min(\d+)", workspace.get("name", ""))
+    if minimized:                       # hypr-minimize: the tag it belongs to
+        ws = int(minimized[1])
+    if monitor is None or ws < 1:
+        return None
+    place = {"screen": monitor.get("description") or "", "output": monitor["name"], "workspace": ws}
+    if client.get("floating") and not client.get("fullscreen"):
+        width, height = monitor["width"], monitor["height"]
+        if monitor.get("transform", 0) % 2:
+            width, height = height, width
+        left, top, right, bottom = monitor["reserved"]
+        place["geometry"] = [
+            client["size"][0], client["size"][1],
+            client["at"][0] - monitor["x"] - left, client["at"][1] - monitor["y"] - top,
+            round(width / monitor["scale"]) - left - right,
+            round(height / monitor["scale"]) - top - bottom,
+        ]
+    return place
+
+
+class Daemon:
+    def __init__(self):
+        self.policy = load_policy()
+        self.windows = {}               # address -> Window
+        self.closed = []                # records of closed windows
+        self.pids = set()               # processes that have had a window
+        self.placing = []               # hypr-place-window runs
+        self.settle_until = 0
+        self.saved = None
+        self.load()
+
+    # -- the state file -----------------------------------------------------
+    def load(self):
+        """Every record on file is a closed window, but for the ones still
+        open: this daemon restarted, not the browser."""
+        try:
+            records = json.load(open(STATE, encoding="utf-8"))["windows"]
+        except (OSError, ValueError, KeyError, TypeError):
+            records = []
+        clients = query("clients") or []
+        still_open = {(r["address"], r["pid"], r["class"]): r for r in records if not r["closed"]}
+        now = time.time()
+        for client in clients:
+            window = self.add(client, opened=0)
+            if window is None:
+                continue
+            known = still_open.pop((client["address"], client["pid"], client["class"]), None)
+            if known:
+                window.record = known
+            self.set_title(window, client["title"])
+        for record in records:
+            if record["closed"] or any(record is r for r in still_open.values()):
+                record["closed"] = record["closed"] or now
+                self.closed.append(record)
+        self.look(clients)
+
+    def save(self):
+        oldest = time.time() - KEEP_DAYS * 86400
+        self.closed = [r for r in self.closed if r["closed"] > oldest]
+        self.closed.sort(key=lambda r: r["closed"], reverse=True)
+        del self.closed[KEEP_CLOSED:]
+        records = [w.record for w in self.windows.values() if w.record["titles"]] + self.closed
+        text = json.dumps({"v": 1, "windows": records})
+        if text == self.saved:
+            return
+        try:
+            os.makedirs(os.path.dirname(STATE), exist_ok=True)
+            fd = os.open(f"{STATE}.tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(f"{STATE}.tmp", STATE)
+            self.saved = text
+        except OSError as e:
+            print(f"hypr-session-windows: {e}", file=sys.stderr)
+
+    # -- following the windows ------------------------------------------------
+    def add(self, client, opened):
+        if not any(p.search(client["class"]) for p in self.policy["session"]):
+            return None
+        if any(tag.rstrip("*") == "dialog" for tag in client.get("tags") or []):
+            return None
+        window = Window(client, opened, first=client["pid"] not in self.pids)
+        self.pids.add(client["pid"])
+        self.windows[window.addr] = window
+        return window
+
+    def look(self, clients=None):
+        """Note where every window is now."""
+        clients = query("clients") if clients is None else clients
+        monitors = query("monitors")
+        if clients is None or not monitors or time.time() < self.settle_until:
+            return
+        monitors = {m["id"]: m for m in monitors}
+        for client in clients:
+            window = self.windows.get(client["address"])
+            place = window and place_of(client, monitors)
+            if not place:
+                continue
+            old = window.record["place"]
+            if "geometry" not in place and old and "geometry" in old and old["output"] == place["output"]:
+                place["geometry"] = old["geometry"]
+            window.record["place"] = place
+
+    def set_title(self, window, title):
+        """Record WINDOW's title, and return its key if it is a new one."""
+        now = time.time()
+        key = title_key(title, window.app_title, self.policy["popup"])
+        titles = window.record["titles"]
+        if titles and titles[0][0] == key:
+            titles[0][1] = 0
+            return None
+        if titles and not titles[0][1]:
+            titles[0][1] = now
+        if key is None:                 # blank for a moment, as pages load
+            return None
+        window.record["titles"] = [[key, 0]] + [
+            t for t in titles if t[0] != key and now - t[1] < RECENT
+        ]
+        return key
+
+    def find_record(self, window, key):
+        """The closed record WINDOW would be, going by title KEY: the one that
+        had that title last, else one that had it shortly before it closed. The
+        latest closed first, and none that another window has matched."""
+        taken = [id(w.match[0]) for w in self.windows.values() if w.match]
+        recent = None
+        for record in sorted(self.closed, key=lambda r: r["closed"], reverse=True):
+            if record["class"] != window.record["class"] or not record["place"] or id(record) in taken:
+                continue
+            for i, (known, left) in enumerate(record["titles"]):
+                if known != key:
+                    continue
+                if i == 0:
+                    return record
+                if recent is None and record["closed"] - left < RECENT:
+                    recent = record
+        return recent
+
+    def titled(self, window, title):
+        key = self.set_title(window, title)
+        if key is None or window.restored or window.match:
+            return
+        record = self.find_record(window, key)
+        if record is None:
+            return
+        now = time.time()
+        window.match = (record, now)
+        age = now - window.opened
+        debug(window.addr, f"matches a record, {age:.2f}s after opening")
+        if age <= (SOLO_AGE_FIRST if window.first else SOLO_AGE):
+            self.restore(window)
+        # A second match makes it a restore of several windows, whichever
+        # order they came in. Ones put back a moment ago count as well.
+        burst = [
+            w for w in self.windows.values()
+            if w.pid == window.pid and w.match and now - w.match[1] <= BURST
+        ]
+        if len(burst) > 1 and any(now - w.opened <= NEW_AGE for w in burst):
+            for w in burst:
+                self.restore(w)
+
+    def restore(self, window):
+        if window.restored:
+            return
+        window.restored = True
+        record = window.match[0]
+        self.closed = [r for r in self.closed if r is not record]
+        place = record["place"]
+        window.record["place"] = place
+        debug(window.addr, "goes back to", place)
+        self.placing = [p for p in self.placing if p.poll() is None]
+        self.placing.append(subprocess.Popen(
+            [PLACE, window.addr, place["screen"], place["output"], str(place["workspace"])]
+            + [str(n) for n in place.get("geometry", [])],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        ))
+
+    def expire_matches(self):
+        now = time.time()
+        for window in self.windows.values():
+            if window.match and now - window.match[1] > BURST:
+                window.match = None
+
+    # -- events -------------------------------------------------------------
+    def handle(self, event, data):
+        if event == "openwindow":
+            addr = "0x" + data.split(",", 1)[0]
+            clients = query("clients") or []
+            client = next((c for c in clients if c["address"] == addr), None)
+            if client and addr not in self.windows:
+                window = self.add(client, opened=time.time())
+                if window:
+                    self.titled(window, client["title"])
+        elif event == "windowtitlev2":
+            addr, _, title = data.partition(",")
+            window = self.windows.get("0x" + addr)
+            if window:
+                self.titled(window, title)
+        elif event == "closewindow":
+            addr = "0x" + data
+            if addr in self.windows:
+                self.look()             # often still listed: its final position
+                record = self.windows.pop(addr).record
+                record["closed"] = time.time()
+                if record["titles"] and record["place"]:
+                    self.closed.append(record)
+                self.save()
+        elif event in ("monitoradded", "monitorremoved"):
+            self.settle_until = time.time() + SETTLE
+        elif event == "configreloaded":
+            self.policy = load_policy()
+
+    def run(self):
+        events = socket.socket(socket.AF_UNIX)
+        events.connect(f"{SOCKETS}/.socket2.sock")
+        pending = b""
+        next_look = 0
+        while True:
+            wait = max(0, next_look - time.monotonic())
+            if select.select([events], [], [], wait)[0]:
+                chunk = events.recv(65536)
+                if not chunk:           # Hyprland is gone
+                    return
+                *lines, pending = (pending + chunk).split(b"\n")
+                for line in lines:
+                    event, _, data = line.decode(errors="replace").partition(">>")
+                    self.handle(event, data)
+            if time.monotonic() >= next_look:
+                next_look = time.monotonic() + POLL
+                self.expire_matches()
+                if self.windows:
+                    self.look()
+                self.save()
+
+
+if __name__ == "__main__":
+    try:
+        Daemon().run()
+    except KeyboardInterrupt:
+        pass

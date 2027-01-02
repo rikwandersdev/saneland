@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+#
+# Put a window on a given screen, workspace and rectangle, and keep it there
+# while its app is still sizing itself. hypr-session-windows runs it for every
+# browser window it puts back.
+#
+# Usage:
+#   hypr-place-window ADDR SCREEN OUTPUT WORKSPACE [W H X Y AREA_W AREA_H]
+#
+#   SCREEN      the monitor's description (make, model, serial)
+#   OUTPUT      its connector then, to tell two identical descriptions apart
+#   WORKSPACE   the workspace id it was on. Only its TAG counts: the id depends
+#               on which other screens are on (see hypr-workspace-blocks)
+#   W H X Y     size, and position relative to the screen's work area
+#   AREA_W/_H   the work area those were measured in
+#
+# A dock renames connectors (DP-2 today, DP-7 tomorrow), which is why the
+# screen goes by its description. When it isn't connected the window goes to the
+# same tag of the screen it is on, which is also where hypr-adopt-orphans would
+# have put it, and its rectangle is re-read for that screen (reanchor_axis).
+#
+# The view doesn't follow the window, and the focus isn't moved on purpose.
+
+set -uo pipefail
+source "${HOME}/.local/bin/hypr-window-lib.sh"
+
+(( $# == 4 || $# == 10 )) || { echo "usage: ${0##*/} ADDR SCREEN OUTPUT WORKSPACE [W H X Y AREA_W AREA_H]" >&2; exit 2; }
+addr=$1 screen=$2 output=$3 old_ws=$4
+shift 4
+
+# From here on this window's geometry is ours: hypr-max-on-open, which is
+# probably still giving it the class's remembered size, lets go of it.
+hypr_claim_geometry "$addr"
+
+client=$(hypr_client "$addr")
+[[ -n $client ]] || exit 0
+read -r mon_id rank < <(hyprctl -j monitors | jq -r \
+    --arg screen "$screen" --arg output "$output" --argjson on "$(jq '.monitor' <<<"$client")" '
+    sort_by(.id) | to_entries
+    | ( map(select(.value.description == $screen and .value.name == $output))[0]
+        // map(select($screen != "" and .value.description == $screen))[0]
+        // map(select($screen == "" and .value.name == $output))[0]
+        // map(select(.value.id == $on))[0] // .[0] )
+    | "\(.value.id) \(.key)"')
+[[ ${mon_id:-} =~ ^[0-9]+$ ]] || exit 1
+ws=$(( rank * HYPR_WS_PER_MON + (old_ws - 1) % HYPR_WS_PER_MON + 1 ))
+
+move="dispatch hl.dsp.window.move({ workspace = \"$ws\", follow = false, window = \"address:$addr\" })"
+if (( $# == 0 )); then
+    hyprctl --batch "$move" >/dev/null
+    exit 0
+fi
+
+hypr_work_area "$mon_id" || exit 1
+w=$1 h=$2 x=$3 y=$4
+if (( $5 != WORK_W || $6 != WORK_H )); then
+    read -r w x < <(reanchor_axis "$w" "$x" "$5" "$WORK_W")
+    read -r h y < <(reanchor_axis "$h" "$y" "$6" "$WORK_H")
+fi
+mode=normal
+if hypr_fills_work_area "$w" "$h"; then
+    mode=max
+elif hypr_snap_axes "$w" "$h" || hypr_is_column "$w" "$h" $(( x + w / 2 )); then
+    mode=snap
+fi
+x=$(( WORK_X + x )) y=$(( WORK_Y + y ))
+
+# The workspace first, so the position is the last word. A browser that
+# remembers being maximized asks for that again as it restores, and a window in
+# that state keeps Hyprland's rectangle, so it is dropped in the same batch.
+place="$move ; dispatch hl.dsp.window.fullscreen_state({ internal = 0, client = 0, window = \"address:$addr\" }) ; "
+place+="$(hypr_geom "$addr" "$w" "$h" "$x" "$y") ; $(hypr_chrome "$addr" "$mode")"
+hyprctl --batch "$place" >/dev/null
+
+# The browser goes on sizing the window for a few tenths of a second after
+# titling it, so look again for a while (~2s).
+for delay in 0.15 0.25 0.4 0.5 0.7; do
+    sleep "$delay"
+    now=$(hypr_client "$addr")
+    [[ -n $now ]] || exit 0
+    jq -e --argjson want "[$w, $h, $x, $y]" --argjson ws "$ws" --argjson tol "$geom_tolerance" '
+        .workspace.id == $ws and .fullscreen == 0
+        and ([.size[], .at[]] | [., $want] | transpose | all((.[0] - .[1]) | fabs <= $tol))
+        ' <<<"$now" >/dev/null && continue
+    # Real fullscreen is a decision (F11), not a browser settling.
+    [[ $(jq '.fullscreen' <<<"$now") == 2 ]] && exit 0
+    hyprctl --batch "$place" >/dev/null
+done

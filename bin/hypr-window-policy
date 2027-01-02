@@ -193,7 +193,7 @@ case $cmd in
         for f in "$HYPR_POLICY_LOCAL" "$HYPR_POLICY_BASE"; do
             [[ -r $f ]] || continue
             printf '\n== %s\n' "$f"
-            grep -nE '^[[:space:]]*(always|leave|never|multi|popup)[[:space:]]' "$f"
+            grep -nE '^[[:space:]]*(always|leave|never|multi|popup|session)[[:space:]]' "$f"
         done
         printf '\n== anything unmatched: leave (opens at the size it asks for)\n'
         ;;

@@ -406,6 +406,72 @@ hypr_apply_geom() {
     hypr_place "$addr" "$w" "$h" "$x" "$y" "$mode"
 }
 
+# How close a window has to land to count as "the geometry took" (px). A few
+# px of slack absorbs fractional-scale rounding.
+geom_tolerance=4
+
+# How close an edge has to be to a work-area boundary or midline to count as
+# sitting ON it, when re-reading a geometry for a different-sized screen.
+# Bigger than geom_tolerance because hypr-snap-window insets a snap by its 3px
+# border on every side: a half is work_w/2 - 6 wide and a snapped full height
+# is work_h - 6, both of which still mean "half" and "full".
+edge_tolerance=8
+
+# Re-express one axis of a saved geometry (extent $1 at offset $2, measured in
+# a work area of $3) for a work area of $4. Prints "<extent> <offset>".
+#
+# The saved numbers are pixels, but what they MEANT is a relationship to the
+# screen — filling it, half of it, centred in it. Pixels don't survive the trip
+# to another monitor; the relationship does. So each edge is matched against
+# the boundaries and the midline, and when both edges land on one the geometry
+# is rebuilt from the new screen's equivalents, keeping whatever inset it had
+# (which is what reproduces hypr-snap-window's 3px border exactly).
+#
+# An edge that matches nothing means a size you dialled in by hand, and that IS
+# meant literally — a window you shrank to 900px wants to be 900px wide on the
+# 4K screen too, not 60% of it. Only the position is remapped, proportionally
+# to the free space around it, so a centred window stays centred and one parked
+# against an edge stays there.
+reanchor_axis() {
+    awk -v s="$1" -v p="$2" -v A="$3" -v B="$4" -v tol="$edge_tolerance" '
+        # Map an old coordinate onto the new work area, or set ok=0 if it is
+        # not on a boundary/midline. Returns the new coordinate.
+        function edge(v,   d) {
+            ok = 1
+            if (v <= tol) return v                                  # start
+            d = A - v;     if (d <= tol && d >= -tol) return B - d   # end
+            d = v - A / 2; if (d <= tol && d >= -tol) return B / 2 + d
+            ok = 0
+            return 0
+        }
+        BEGIN {
+            a = edge(p);     oka = ok
+            b = edge(p + s); okb = ok
+            if (oka && okb && b - a >= 1) {
+                np = a; ns = b - a
+            } else {
+                ns = (s < B ? s : B)
+                np = (A - s > 0) ? p * (B - ns) / (A - s) : 0
+            }
+            if (np < 0) np = 0
+            if (np + ns > B) np = B - ns
+            printf "%d %d\n", int(ns + 0.5), int(np + 0.5)
+        }'
+}
+
+# hypr_claim_geometry ADDR — say that this window's geometry is being put back
+# by hypr-place-window, which knows where this very window was. For the next few
+# seconds hypr-max-on-open, which only knows its class, leaves it alone: it
+# neither re-asserts the class's geometry nor converts a maximize.
+# hypr_geometry_claimed ADDR — is it?
+HYPR_CLAIM_DIR=${XDG_RUNTIME_DIR:-/tmp}/hypr-claimed-windows
+hypr_claim_geometry() { mkdir -p "$HYPR_CLAIM_DIR" && printf '%s\n' "$EPOCHSECONDS" > "$HYPR_CLAIM_DIR/$1"; }
+hypr_geometry_claimed() {
+    local since
+    { read -r since < "$HYPR_CLAIM_DIR/$1"; } 2>/dev/null || return 1
+    [[ $since =~ ^[0-9]+$ ]] && (( EPOCHSECONDS - since <= 4 ))
+}
+
 # ---------------------------------------------------------------------------
 # Restore-from-maximize memory
 # ---------------------------------------------------------------------------
@@ -489,8 +555,8 @@ hypr_take_unmax() {
 #         {v:3, last:"eDP-1", mons:{"eDP-1":{width,height,x,y,aw,ah}, …}}
 #       A window opening on a screen it has been on before gets that screen's
 #       own geometry. On a screen it has never been on, the most recently
-#       saved entry is REINTERPRETED for this one via reanchor_axis (in
-#       hypr-max-on-open) — aw/ah is what makes that possible, because it
+#       saved entry is REINTERPRETED for this one via reanchor_axis —
+#       aw/ah is what makes that possible, because it
 #       turns "1440 px wide" back into "as wide as the screen".
 #
 # v1 is discarded by the reader (fall back to the policy). v2 is still read — as
