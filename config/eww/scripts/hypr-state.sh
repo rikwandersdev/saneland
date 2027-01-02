@@ -15,10 +15,14 @@
 #         "focused": true,                   // this screen has keyboard focus
 #         "tag_focused": [true,false,...],   // 12 elems: local tag k -> off+k == active
 #         "tag_visible": [true,false,...],   // 12 elems: off+k populated, or == active
-#         "windows": [ {"id","title","app_id","icon","focused","on_tag"} ]
+#         "windows": [ {"id","title","app_id","icon","icon_path","focused","on_tag"} ]
 #       }, ...
 #     }
 #   }
+#
+# An Icon= line holds either a theme icon's name or a full path to a file, and eww
+# takes those through different properties: `icon` is the name, `icon_path` the
+# path, and the one that does not apply is "".
 #
 # Windows are those on the monitor's active workspace, in the creation order
 # recorded in ~/.cache/hypr-window-order (append-on-open daemon). The one
@@ -31,39 +35,82 @@ source "$HOME/.local/bin/hypr-lib.sh"
 
 state_file=$HYPR_ORDER_FILE
 
-# Build a JSON map of (WMClass / filename) -> Icon by scanning .desktop
-# files once at script start. Resolves cases like Signal where the
-# Hyprland app_id is "signal" but the icon-theme name is "signal-desktop".
-# Both raw and lowercase keys are stored so lookup tolerates case drift.
+# Build {"launchers": {NAME: Icon}, "classes": {StartupWMClass: Icon}} from the
+# installed .desktop files. Resolves cases like Signal, where the Hyprland
+# app_id is "signal" but the icon-theme name is "signal-desktop".
+#
+# The two are kept apart because a launcher named after the window's class is
+# the better match: a Chrome app's window has the class
+# "chrome-<id>-Default", which is its launcher's name, while its StartupWMClass
+# is "crx_<id>". Both raw and lowercase keys are stored so lookup tolerates
+# case drift. When a key occurs twice, the last directory wins.
+#
+# An icon name becomes a path when the user's own hicolor icons hold that icon
+# but nothing has it at 16px (Chrome apps often lack it): eww shows a theme icon at the size
+# it finds, so a 32px one comes out double size, while it does scale a file.
+#
+# One awk for all files, so it is cheap enough to repeat whenever a window
+# opens — see refresh_icon_map.
 build_icon_map() {
-    local out='{'
-    local sep=''
-    local dir desktop icon wmclass fname
+    local dir desktop files=()
 
     for dir in /usr/share/applications "$HOME/.local/share/applications" /usr/local/share/applications; do
-        [[ -d $dir ]] || continue
         for desktop in "$dir"/*.desktop; do
-            [[ -f $desktop ]] || continue
-            icon=$(awk -F= '/^Icon=/ { print $2; exit }' "$desktop" | tr -d '\r')
-            [[ -z $icon ]] && continue
-            wmclass=$(awk -F= '/^StartupWMClass=/ { print $2; exit }' "$desktop" | tr -d '\r')
-            fname=$(basename "$desktop" .desktop)
-
-            for key in "$wmclass" "${wmclass,,}" "$fname" "${fname,,}"; do
-                [[ -z $key ]] && continue
-                # Escape any double-quotes in the icon/key for JSON safety
-                k_esc=${key//\"/\\\"}
-                i_esc=${icon//\"/\\\"}
-                out+="${sep}\"${k_esc}\":\"${i_esc}\""
-                sep=','
-            done
+            [[ -f $desktop && -r $desktop ]] && files+=("$desktop")
         done
     done
-    out+='}'
-    echo "$out"
+    (( ${#files[@]} )) || { echo '{"launchers":{},"classes":{}}'; return; }
+
+    awk -v icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" '
+        function readable(file,    line, ok) {
+            ok = (getline line < file) > 0
+            close(file)
+            return ok
+        }
+        function sized(icon,    n, i, sizes, file) {
+            if (icon ~ /\// || readable(icons "/16x16/apps/" icon ".png") ||
+                readable("/usr/share/icons/hicolor/16x16/apps/" icon ".png") ||
+                readable(icons "/scalable/apps/" icon ".svg")) return icon
+            n = split("24 32 48 64 128 256 512", sizes, " ")
+            for (i = 1; i <= n; i++) {
+                file = icons "/" sizes[i] "x" sizes[i] "/apps/" icon ".png"
+                if (readable(file)) return file
+            }
+            return icon
+        }
+        function put(kind, key) {
+            if (key == "") return
+            print kind "\t" key "\t" icon
+            print kind "\t" tolower(key) "\t" icon
+        }
+        function flush_entry() {
+            if (icon != "") { icon = sized(icon); put("launchers", name); put("classes", wmclass) }
+            icon = wmclass = ""
+        }
+        FNR == 1 {
+            flush_entry()
+            name = FILENAME
+            sub(/.*\//, "", name)
+            sub(/\.desktop$/, "", name)
+        }
+        { sub(/\r$/, "") }
+        icon == ""    && /^Icon=/           { icon = substr($0, 6) }
+        wmclass == "" && /^StartupWMClass=/ { wmclass = substr($0, 16) }
+        END { flush_entry() }
+    ' "${files[@]}" | jq -Rnc '
+        reduce (inputs | split("\t")) as [$kind, $key, $icon]
+            ({launchers: {}, classes: {}}; .[$kind][$key] = $icon)'
 }
 
-icon_map_json=$(build_icon_map)
+# Read the launchers again, so an app installed while the bar runs gets its icon
+# too. Keeps the previous map if the new one comes out empty.
+icon_map_json='{"launchers":{},"classes":{}}'
+refresh_icon_map() {
+    local map
+    map=$(build_icon_map) && [[ -n $map ]] && icon_map_json=$map
+}
+
+refresh_icon_map
 
 if [[ ! -S $HYPR_EVENT_SOCK ]]; then
     echo '{"monitors":{}}'
@@ -123,13 +170,17 @@ emit() {
                           | if $c == null then empty
                             elif $c.address == $guest and $m.name != $guest_mon then empty
                             elif $c.address != $guest and $c.workspace.id != $act and ($c | min_origin) != $act then empty
-                            else {
+                            else ($c.class | ascii_downcase) as $lower
+                            | ($icon_map.launchers[$c.class] // $icon_map.launchers[$lower]
+                               // $icon_map.classes[$c.class] // $icon_map.classes[$lower]
+                               // $c.class) as $icon
+                            | ($icon | startswith("/")) as $is_path
+                            | {
                               id: $c.address,
                               title: $c.title,
                               app_id: $c.class,
-                              icon: ($icon_map[$c.class]
-                                     // $icon_map[$c.class | ascii_downcase]
-                                     // $c.class),
+                              icon: (if $is_path then "" else $icon end),
+                              icon_path: (if $is_path then $icon else "" end),
                               focused: ($c.address == $active),
                               minimized: (($c | min_origin) != null),
                               on_tag: true
@@ -154,6 +205,7 @@ hypr_events_open
 
 while IFS= read -r line <&3; do
     case "$line" in
-        openwindow*|closewindow*|movewindow*|activewindow*|workspace*|moveworkspace*|focusedmon*|renameworkspace*|windowtitle*|"custom>>window-order"*) emit ;;
+        openwindow*) refresh_icon_map; emit ;;
+        closewindow*|movewindow*|activewindow*|workspace*|moveworkspace*|focusedmon*|renameworkspace*|windowtitle*|"custom>>window-order"*) emit ;;
     esac
 done

@@ -30,9 +30,9 @@
 ;; window, as on other desktops. Dragging a button moves it along the row,
 ;; onto another screen's bar, which moves the window there, or to a screen's
 ;; edge, which snaps it.
-;; App icon comes from
-;; the GTK icon theme using app_id as the icon name; the title text is
-;; shown next to it, truncated.
+;; App icon comes from the app's launcher (hypr-state.sh looks it up): a name in
+;; the GTK icon theme (w.icon), or a full path to a file (w.icon_path), which
+;; :icon can't take. The title text is shown next to it, truncated.
 ;;
 ;; Scroll-wheel cycles focus through windows on the active workspace
 ;; (Hyprland's `cyclenext`), so scrolling the taskbar walks the same
@@ -66,7 +66,10 @@
                   ;; special workspace open instead of bringing it back.
                   :onclick "~/.config/eww/scripts/taskbar-press.sh ${w.id} ${w.minimized ? 'restore' : w.focused ? 'minimize' : 'focus'} &"
             (box :orientation "h" :space-evenly false :spacing 6
-              (image :icon "${w.icon}" :image-width 16 :image-height 16)
+              (image :icon {w.icon} :image-width 16 :image-height 16
+                     :visible {w.icon_path == ""})
+              (image :path {w.icon_path} :image-width 16 :image-height 16
+                     :visible {w.icon_path != ""})
               ;; No :limit-width — that capped the label at a fixed char count,
               ;; so a wide button still ellipsized early. :truncate alone lets
               ;; GTK ellipsize against the button's actual allocated width, so
